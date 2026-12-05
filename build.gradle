@@ -2,6 +2,12 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '3.5.3'
 	id 'io.spring.dependency-management' version '1.1.7'
+	// 코틀린 점진 이관. 자바와 같은 소스셋에서 함께 컴파일된다(src/main/kotlin, src/test/kotlin).
+	// plugin.spring 은 @Component·@Transactional 등이 붙은 코틀린 클래스를 open 으로 만든다 — 코틀린 클래스는 기본 final 이라 CGLIB 프록시가 못 붙는다.
+	id 'org.jetbrains.kotlin.jvm' version '2.3.20'
+	id 'org.jetbrains.kotlin.plugin.spring' version '2.3.20'
+	// 코틀린은 자바보다 먼저 컴파일돼 롬복이 만든 getter·builder 를 못 본다. 이 플러그인이 코틀린 컴파일러에 롬복을 알려 준다.
+	id 'org.jetbrains.kotlin.plugin.lombok' version '2.3.20'
 }
 
 group = 'com.toy.nar'
@@ -36,6 +42,10 @@ dependencies {
 	// ERROR 레벨 로그를 Sentry 이벤트로 수집 (starter가 클래스패스에 있으면 자동 설정)
 	implementation 'io.sentry:sentry-logback:8.16.0'
 	runtimeOnly 'com.mysql:mysql-connector-j'
+	// 스프링이 코틀린 생성자·nullable 정보를 읽는 데 쓴다.
+	implementation 'org.jetbrains.kotlin:kotlin-reflect'
+	// 코틀린 data class 요청 본문의 기본값·non-null 을 잭슨이 지키게 한다(없으면 누락 필드가 400 대신 500).
+	implementation 'com.fasterxml.jackson.module:jackson-module-kotlin'
 	annotationProcessor 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok-mapstruct-binding:0.2.0'
 	annotationProcessor 'org.mapstruct:mapstruct-processor:1.6.3'
@@ -114,4 +124,13 @@ tasks.named('test') {
 
 tasks.withType(JavaCompile) {
 	options.compilerArgs.add '-parameters'
+}
+
+kotlin {
+	compilerOptions {
+		// 스프링 API 의 @Nullable 을 코틀린 타입(T?)으로 엄격히 반영한다.
+		freeCompilerArgs.add '-Xjsr305=strict'
+		// 자바 -parameters 와 같은 역할: 파라미터 이름을 바이트코드에 남긴다.
+		javaParameters = true
+	}
 }
