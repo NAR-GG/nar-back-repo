@@ -18,8 +18,6 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
  * <p>LCK 경기 출전 기록이 있으면 true, 다른 리그(LPL)만 출전한 선수는 false를 반환한다.
  *
  * <p>마이그레이션은 MySQL 전용 문법이라 H2에서는 엔티티 기반 스키마(create-drop)를 사용한다.
- * 기존 PlayerRepositoryLckPlayerOptionsTest의 @SpringBootConfiguration 이너 클래스를 재사용해
- * 동일 패키지에서 설정 충돌(multiple @SpringBootConfiguration)이 발생하지 않도록 한다.
  */
 @DataJpaTest(properties = {
 		"spring.flyway.enabled=false",

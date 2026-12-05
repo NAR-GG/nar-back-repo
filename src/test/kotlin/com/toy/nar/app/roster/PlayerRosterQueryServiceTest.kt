@@ -30,10 +30,12 @@ class PlayerRosterQueryServiceTest {
         player(14, "Deft", "ADC", teamId = null)     // 무소속 + 솔랭 계정
         player(15, "Retired", "Support", teamId = null)
         player(16, "Ghost", "Support", teamId = null) // 계정이 꺼져 있다
+        player(17, "Bin", "Top", teamId = 4)          // 보조 계정만 켜져 있다(월즈 부트캠프 계정)
 
         account(14, enabled = true)
         account(13, enabled = true)
         account(16, enabled = false)
+        account(17, enabled = true, primary = false)
     }
 
     @Test
@@ -61,6 +63,12 @@ class PlayerRosterQueryServiceTest {
 
         assertThat(viper.teamCode).isEqualTo("BLG")
         assertThat(deft.teamId).isNull()
+    }
+
+    @Test
+    fun `보조 계정만 켜진 선수는 목록엔 없지만 구독은 된다`() {
+        assertThat(finder.findSelectable(null, null).map { it.playerName }).doesNotContain("Bin")
+        assertThat(finder.findSelectablePlayer(17)?.teamCode).isEqualTo("BLG")
     }
 
     @Test
@@ -95,12 +103,12 @@ class PlayerRosterQueryServiceTest {
         )
     }
 
-    private fun account(playerId: Long, enabled: Boolean) {
+    private fun account(playerId: Long, enabled: Boolean, primary: Boolean = true) {
         jdbc.update(
             "INSERT INTO player_riot_account (player_id, riot_id, game_name, tag_line, platform, puuid," +
                 " primary_account, enabled, live_status, created_at, updated_at)" +
-                " VALUES (?, 'n#t', 'n', 't', 'KR', ?, TRUE, ?, 'OFFLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-            playerId, "puuid-$playerId", enabled,
+                " VALUES (?, 'n#t', 'n', 't', 'KR', ?, ?, ?, 'OFFLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            playerId, "puuid-$playerId", primary, enabled,
         )
     }
 }

@@ -90,7 +90,8 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 	// 백오피스 구독 탭: 구독 가능한 선수(LCK 1군 현재 소속 ∪ 솔랭 계정 보유) + 구독자 수. 인기순(구독자 수 desc) 정렬.
 	// 앱 쪽 정의(PlayerRosterFinder.findSelectable)와 같은 집합이다. platform 무관(KR/EUW1/NA1 모두).
 	// 구독 가능 집합을 UNION 서브셋으로 1회 구체화 후 JOIN.
-	// 선수 전체(3900+)에 상관 EXISTS를 돌리면 DEPENDENT SUBQUERY가 행마다 실행돼 prod에서 4초+ 걸림 → 서브셋 조인으로 해소.
+	// 4초+ 실측(#296)은 idx_player_riot_account_player(V95) 이전이라 지금은 상관 EXISTS 도 ~20ms 다(PlayerRosterQueryService).
+	// 여기선 구독자 수 집계 JOIN 이 붙어 서브셋 조인 형태를 유지한다.
 	@Query(value = """
 			SELECT p.player_id AS playerId,
 			       p.player_name AS playerName,

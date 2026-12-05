@@ -109,13 +109,13 @@ public class MobilePlayerSubscriptionService {
 		// 상한 300: 구독 가능 선수(LCK 1군 현재 소속 ∪ 솔랭 계정 보유자)가 100명을 넘어서
 		// 기존 상한 100이면 로스터가 두 페이지로 쪼개졌다. 앱이 목록을 클라이언트에서
 		// 정렬하는데 페이지가 나뉘면 뒤늦게 도착한 선수가 정렬 결과를 흔든다.
-		// 온보딩(AuthController.ONBOARDING_PLAYER_PAGE)이 이미 200으로 같은 쿼리를 통째로 받는다.
+		// 온보딩(AuthController)도 같은 집합을 페이징 없이 통째로 받는다.
 		int safeSize = Math.max(1, Math.min(size, 300));
 		String normalizedQuery = query == null || query.isBlank() ? null : query.trim();
 		Set<Long> subscribedPlayerIds = subscriptionRepository.findPlayerIdsByMemberId(memberId);
 		// 선택 가능 선수는 수백 명 규모라 전부 받아 메모리에서 자른다(2026-12 prod 110명).
 		List<RosterPlayer> selectable = playerRosterFinder.findSelectable(teamId, normalizedQuery);
-		int from = Math.min(safePage * safeSize, selectable.size());
+		int from = (int) Math.min((long) safePage * safeSize, selectable.size()); // 큰 page 값의 int 오버플로 방지
 		int to = Math.min(from + safeSize, selectable.size());
 		Page<RosterPlayer> players = new PageImpl<>(
 				selectable.subList(from, to), PageRequest.of(safePage, safeSize), selectable.size());

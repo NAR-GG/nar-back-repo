@@ -17,7 +17,7 @@ class PlayerRosterQueryService(
         val params = MapSqlParameterSource("codes", LckTeamCatalog.TEAM_CODES)
         val sql = buildString {
             append(SELECT_PLAYER_WITH_TEAM)
-            append(" WHERE ($SELECTABLE)")
+            append(" WHERE ($LISTED)")
             if (teamId != null) {
                 append(" AND t.team_id = :teamId")
                 params.addValue("teamId", teamId)
@@ -32,7 +32,7 @@ class PlayerRosterQueryService(
 
     override fun findSelectablePlayer(playerId: Long): RosterPlayer? {
         val params = MapSqlParameterSource("codes", LckTeamCatalog.TEAM_CODES).addValue("playerId", playerId)
-        return jdbc.query("$SELECT_PLAYER_WITH_TEAM WHERE p.player_id = :playerId AND ($SELECTABLE)", params, ::toRosterPlayer)
+        return jdbc.query("$SELECT_PLAYER_WITH_TEAM WHERE p.player_id = :playerId AND ($SUBSCRIBABLE)", params, ::toRosterPlayer)
             .firstOrNull()
     }
 
@@ -65,11 +65,19 @@ class PlayerRosterQueryService(
             LEFT JOIN teams t ON t.team_id = p.current_team_id AND t.team_code IS NOT NULL
         """
 
-        // LCK 1군 소속이거나, 솔랭 알림을 받을 수 있는(활성 주계정) 선수.
-        const val SELECTABLE = """
+        // 목록 노출: LCK 1군 소속이거나 활성 주계정이 있는 선수.
+        const val LISTED = """
             UPPER(t.team_code) IN (:codes)
             OR EXISTS (SELECT 1 FROM player_riot_account a
                        WHERE a.player_id = p.player_id AND a.enabled = TRUE AND a.primary_account = TRUE)
+        """
+
+        // 구독 판정은 보조 계정만 켜진 선수(월즈 부트캠프 계정만 받은 해외 선수 등)도 통과시킨다 — 목록엔 없어도
+        // 월즈 솔랭판·선수 페이지에서 구독 토글이 달린다(#580). 2026-12 prod 37명.
+        const val SUBSCRIBABLE = """
+            UPPER(t.team_code) IN (:codes)
+            OR EXISTS (SELECT 1 FROM player_riot_account a
+                       WHERE a.player_id = p.player_id AND a.enabled = TRUE)
         """
 
         val ROLE_THEN_NAME: Comparator<RosterPlayer> = compareBy<RosterPlayer> { PlayerRoleOrder.of(it.role) }

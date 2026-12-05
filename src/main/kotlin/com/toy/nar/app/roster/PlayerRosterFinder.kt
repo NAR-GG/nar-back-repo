@@ -14,7 +14,10 @@ interface PlayerRosterFinder {
      */
     fun findSelectable(teamId: Long?, query: String?): List<RosterPlayer>
 
-    /** [playerId] 가 고를 수 있는 선수면 돌려주고, 아니면 null. */
+    /**
+     * [playerId] 를 구독할 수 있으면 돌려주고, 아니면 null.
+     * [findSelectable] 보다 넓다 — 주계정이 아니라 보조 계정만 켜진 선수도 통과한다(월즈 솔랭판·선수 페이지에서 구독).
+     */
     fun findSelectablePlayer(playerId: Long): RosterPlayer?
 
     /** 자격과 무관하게 주어진 선수들. 이미 구독한 선수를 보여줄 때 쓴다 — 은퇴·이탈해도 목록에서 사라지지 않는다. */
