@@ -193,7 +193,7 @@ public class BackofficeController {
     public Page<SubscribablePlayerRow> subscribablePlayers(@RequestParam(required = false) String q,
                                                            Pageable pageable) {
         Pageable pageOnly = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
-        return playerRepository.findSubscribablePlayers(blankToNull(q), pageOnly)
+        return playerRepository.findSubscribablePlayers(blankToNull(q), LckTeamCatalog.TEAM_CODES, pageOnly)
                 .map(v -> new SubscribablePlayerRow(v.getPlayerId(), v.getPlayerName(), v.getImageUrl(),
                         v.getRole(), v.getTeamId(), v.getTeamName(), v.getRiotId(), v.getPlatform(),
                         v.getSubscriberCount()));

@@ -2,6 +2,8 @@ package com.toy.nar.app.mobile.subscription;
 
 import com.toy.nar.app.mobile.subscription.dto.PlayerSubscriptionPageResponse;
 import com.toy.nar.app.mobile.subscription.dto.PlayerSubscriptionResponse;
+import com.toy.nar.app.roster.PlayerRosterFinder;
+import com.toy.nar.app.roster.RosterPlayer;
 import com.toy.nar.domain.member.entity.Member;
 import com.toy.nar.domain.member.entity.MemberFavoritePlayer;
 import com.toy.nar.domain.member.repository.MemberFavoritePlayerRepository;
@@ -15,8 +17,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.CannotAcquireLockException;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -46,6 +46,9 @@ class MobilePlayerSubscriptionServiceTest {
 	@Mock
 	private PlayerRepository playerRepository;
 
+	@Mock
+	private PlayerRosterFinder rosterFinder;
+
 	private MobilePlayerSubscriptionService service;
 
 	@BeforeEach
@@ -53,13 +56,14 @@ class MobilePlayerSubscriptionServiceTest {
 		service = new MobilePlayerSubscriptionService(
 				memberRepository,
 				subscriptionRepository,
-				playerRepository);
+				playerRepository,
+				rosterFinder);
 	}
 
 	@Test
 	void 비회원은_선수_목록을_전원_미구독으로_받는다() {
-		PlayerRepository.LckPlayerOption option = option(10L, "Faker", 1L, "T1", "T1");
-		when(playerRepository.findLckPlayerOptionsByPlayerIds("LCK", 2026, Set.of(10L)))
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
+		when(rosterFinder.findByPlayerIds(Set.of(10L)))
 				.thenReturn(List.of(option));
 
 		List<PlayerSubscriptionResponse> response = service.getPlayers(null, Set.of(10L));
@@ -79,11 +83,11 @@ class MobilePlayerSubscriptionServiceTest {
 				.member(member)
 				.player(faker)
 				.build();
-		PlayerRepository.LckPlayerOption option = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(subscriptionRepository.findAllByMember_Id(7L)).thenReturn(List.of(subscription));
-		when(playerRepository.findLckPlayerOptionsByPlayerIds("LCK", 2026, Set.of(10L)))
+		when(rosterFinder.findByPlayerIds(Set.of(10L)))
 				.thenReturn(List.of(option));
 
 		List<PlayerSubscriptionResponse> response = service.getSubscriptions(7L);
@@ -99,14 +103,12 @@ class MobilePlayerSubscriptionServiceTest {
 	@Test
 	void searchesAvailableLckPlayersAndMarksSubscriptions() {
 		Member member = member(7L);
-		PlayerRepository.LckPlayerOption faker = option(10L, "Faker", 1L, "T1", "T1");
-		PlayerRepository.LckPlayerOption keria = option(11L, "Keria", 1L, "T1", "T1");
-		PageRequest pageRequest = PageRequest.of(0, 20);
+		RosterPlayer faker = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer keria = option(11L, "Keria", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(subscriptionRepository.findPlayerIdsByMemberId(7L)).thenReturn(Set.of(10L));
-		when(playerRepository.findLckPlayerOptions("LCK", 2026, 1L, "a", pageRequest))
-				.thenReturn(new PageImpl<>(List.of(faker, keria), pageRequest, 2));
+		when(rosterFinder.findSelectable(1L, "a")).thenReturn(List.of(faker, keria));
 
 		PlayerSubscriptionPageResponse response = service.getAvailablePlayers(7L, "a", 1L, 0, 20);
 
@@ -120,13 +122,11 @@ class MobilePlayerSubscriptionServiceTest {
 	@DisplayName("size 상한은 300 — 로스터 100명 초과분이 두 페이지로 쪼개지지 않는다")
 	void allowsPageSizeAboveHundred() {
 		Member member = member(7L);
-		PageRequest capped = PageRequest.of(0, 300);
-		PlayerRepository.LckPlayerOption faker = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer faker = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(subscriptionRepository.findPlayerIdsByMemberId(7L)).thenReturn(Set.of());
-		when(playerRepository.findLckPlayerOptions("LCK", 2026, null, null, capped))
-				.thenReturn(new PageImpl<>(List.of(faker), capped, 1));
+		when(rosterFinder.findSelectable(null, null)).thenReturn(List.of(faker));
 
 		PlayerSubscriptionPageResponse response = service.getAvailablePlayers(7L, null, null, 0, 500);
 
@@ -139,11 +139,11 @@ class MobilePlayerSubscriptionServiceTest {
 	void subscribesLckPlayerWithoutCheckThenInsertRace() {
 		Member member = member(7L);
 		Player faker = player(10L, "Faker");
-		PlayerRepository.LckPlayerOption option = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(10L)).thenReturn(Optional.of(faker));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 10L)).thenReturn(List.of(option));
+		when(rosterFinder.findSelectablePlayer(10L)).thenReturn(option);
 
 		PlayerSubscriptionResponse created = service.subscribe(7L, 10L);
 
@@ -159,11 +159,11 @@ class MobilePlayerSubscriptionServiceTest {
 	void retriesOnceWhenInsertHitsDeadlock() {
 		Member member = member(7L);
 		Player faker = player(10L, "Faker");
-		PlayerRepository.LckPlayerOption option = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(10L)).thenReturn(Optional.of(faker));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 10L)).thenReturn(List.of(option));
+		when(rosterFinder.findSelectablePlayer(10L)).thenReturn(option);
 		doThrow(new CannotAcquireLockException("Deadlock found when trying to get lock"))
 				.doNothing()
 				.when(subscriptionRepository).insertIfAbsent(eq(7L), eq(10L), any(LocalDateTime.class));
@@ -180,12 +180,11 @@ class MobilePlayerSubscriptionServiceTest {
 	void propagatesWhenRetryAlsoDeadlocks() {
 		Member member = member(7L);
 		Player faker = player(10L, "Faker");
-		// 응답까지 못 가고 예외로 끝나므로 옵션의 필드는 읽히지 않는다 — 빈 mock 이면 충분하다.
-		PlayerRepository.LckPlayerOption option = org.mockito.Mockito.mock(PlayerRepository.LckPlayerOption.class);
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(10L)).thenReturn(Optional.of(faker));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 10L)).thenReturn(List.of(option));
+		when(rosterFinder.findSelectablePlayer(10L)).thenReturn(option);
 		doThrow(new CannotAcquireLockException("Deadlock found when trying to get lock"))
 				.when(subscriptionRepository).insertIfAbsent(eq(7L), eq(10L), any(LocalDateTime.class));
 
@@ -201,11 +200,11 @@ class MobilePlayerSubscriptionServiceTest {
 	void subscribeIsIdempotentOnRepeatedCalls() {
 		Member member = member(7L);
 		Player faker = player(10L, "Faker");
-		PlayerRepository.LckPlayerOption option = option(10L, "Faker", 1L, "T1", "T1");
+		RosterPlayer option = option(10L, "Faker", 1L, "T1", "T1");
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(10L)).thenReturn(Optional.of(faker));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 10L)).thenReturn(List.of(option));
+		when(rosterFinder.findSelectablePlayer(10L)).thenReturn(option);
 
 		PlayerSubscriptionResponse first = service.subscribe(7L, 10L);
 		PlayerSubscriptionResponse second = service.subscribe(7L, 10L);
@@ -223,8 +222,7 @@ class MobilePlayerSubscriptionServiceTest {
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(99L)).thenReturn(Optional.of(player));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 99L)).thenReturn(List.of());
-		when(playerRepository.findSoloRankPlayerOptionsByPlayerIds(Set.of(99L))).thenReturn(List.of());
+		when(rosterFinder.findSelectablePlayer(99L)).thenReturn(null);
 
 		assertThatThrownBy(() -> service.subscribe(7L, 99L))
 				.isInstanceOf(ResponseStatusException.class)
@@ -256,19 +254,16 @@ class MobilePlayerSubscriptionServiceTest {
 	}
 
 	@Test
-	@DisplayName("솔랭 전용 구독 선수(2026 LCK 미출전)도 getSubscriptions에 표시된다")
+	@DisplayName("구독 자격이 없어진 선수(은퇴·이탈)도 getSubscriptions에서 사라지지 않는다")
 	void showsSoloRankOnlySubscription() {
 		Member member = member(7L);
 		Player deft = player(9L, "Deft");
 		MemberFavoritePlayer sub = MemberFavoritePlayer.builder().member(member).player(deft).build();
-		PlayerRepository.LckPlayerOption soloOption = option(9L, "Deft", null, null, null);
+		RosterPlayer soloOption = option(9L, "Deft", null, null, null);
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(subscriptionRepository.findAllByMember_Id(7L)).thenReturn(List.of(sub));
-		when(playerRepository.findLckPlayerOptionsByPlayerIds("LCK", 2026, Set.of(9L)))
-				.thenReturn(List.of());
-		when(playerRepository.findSoloRankPlayerOptionsByPlayerIds(Set.of(9L)))
-				.thenReturn(List.of(soloOption));
+		when(rosterFinder.findByPlayerIds(Set.of(9L))).thenReturn(List.of(soloOption));
 
 		List<PlayerSubscriptionResponse> response = service.getSubscriptions(7L);
 
@@ -276,17 +271,15 @@ class MobilePlayerSubscriptionServiceTest {
 	}
 
 	@Test
-	@DisplayName("subscribe: LCK 옵션 없어도 솔랭 전용 옵션이 있으면 구독 성공")
+	@DisplayName("subscribe: 무소속이어도 솔랭 계정으로 선택 가능하면 구독 성공")
 	void subscribesSoloRankOnlyPlayer() {
 		Member member = member(7L);
 		Player deft = player(9L, "Deft");
-		PlayerRepository.LckPlayerOption soloOption = option(9L, "Deft", null, null, null);
+		RosterPlayer soloOption = option(9L, "Deft", null, null, null);
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(9L)).thenReturn(Optional.of(deft));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 9L)).thenReturn(List.of());
-		when(playerRepository.findSoloRankPlayerOptionsByPlayerIds(Set.of(9L)))
-				.thenReturn(List.of(soloOption));
+		when(rosterFinder.findSelectablePlayer(9L)).thenReturn(soloOption);
 
 		PlayerSubscriptionResponse response = service.subscribe(7L, 9L);
 
@@ -302,8 +295,7 @@ class MobilePlayerSubscriptionServiceTest {
 
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
 		when(playerRepository.findById(9L)).thenReturn(Optional.of(nobody));
-		when(playerRepository.findLckPlayerOption("LCK", 2026, 9L)).thenReturn(List.of());
-		when(playerRepository.findSoloRankPlayerOptionsByPlayerIds(Set.of(9L))).thenReturn(List.of());
+		when(rosterFinder.findSelectablePlayer(9L)).thenReturn(null);
 
 		assertThatThrownBy(() -> service.subscribe(7L, 9L))
 				.isInstanceOf(ResponseStatusException.class);
@@ -321,21 +313,13 @@ class MobilePlayerSubscriptionServiceTest {
 		return player;
 	}
 
-	private PlayerRepository.LckPlayerOption option(
+	private RosterPlayer option(
 			Long playerId,
 			String playerName,
 			Long teamId,
 			String teamCode,
 			String teamName) {
-		PlayerRepository.LckPlayerOption option = org.mockito.Mockito.mock(PlayerRepository.LckPlayerOption.class);
-		when(option.getPlayerId()).thenReturn(playerId);
-		when(option.getPlayerName()).thenReturn(playerName);
-		when(option.getPlayerImageUrl()).thenReturn(playerName.toLowerCase() + ".png");
-		when(option.getRole()).thenReturn("mid");
-		when(option.getTeamId()).thenReturn(teamId);
-		when(option.getTeamCode()).thenReturn(teamCode);
-		when(option.getTeamName()).thenReturn(teamName);
-		when(option.getTeamImageUrl()).thenReturn(teamCode == null ? null : teamCode.toLowerCase() + ".png");
-		return option;
+		return new RosterPlayer(playerId, playerName, playerName.toLowerCase() + ".png", "mid",
+				teamId, teamCode, teamName, teamCode == null ? null : teamCode.toLowerCase() + ".png");
 	}
 }

@@ -24,8 +24,7 @@ public record OnboardingPlayerOptionResponse(
         );
     }
 
-    public static OnboardingPlayerOptionResponse from(
-            com.toy.nar.domain.participant.repository.PlayerRepository.LckPlayerOption option) {
+    public static OnboardingPlayerOptionResponse from(com.toy.nar.app.roster.RosterPlayer option) {
         return new OnboardingPlayerOptionResponse(
                 option.getPlayerId(),
                 option.getPlayerName(),

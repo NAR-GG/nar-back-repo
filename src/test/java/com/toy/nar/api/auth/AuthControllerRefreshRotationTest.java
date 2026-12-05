@@ -63,6 +63,7 @@ class AuthControllerRefreshRotationTest {
 			refreshTokenRepository,
 			mock(TeamRepository.class),
 			mock(PlayerRepository.class),
+			mock(com.toy.nar.app.roster.PlayerRosterFinder.class),
 			mock(MobileDeviceService.class),
 			mock(MobileTeamNotificationService.class),
 			mock(ProfileService.class),

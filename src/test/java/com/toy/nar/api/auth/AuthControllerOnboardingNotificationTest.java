@@ -17,6 +17,8 @@ import com.toy.nar.domain.member.repository.RefreshTokenRepository;
 import com.toy.nar.domain.participant.LckTeamCatalog;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.entity.Team;
+import com.toy.nar.app.roster.PlayerRosterFinder;
+import com.toy.nar.app.roster.RosterPlayer;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
 import com.toy.nar.domain.participant.repository.TeamRepository;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,7 @@ class AuthControllerOnboardingNotificationTest {
 		RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
 		TeamRepository teamRepository = mock(TeamRepository.class);
 		PlayerRepository playerRepository = mock(PlayerRepository.class);
+		PlayerRosterFinder rosterFinder = mock(PlayerRosterFinder.class);
 		MobileDeviceService mobileDeviceService = mock(MobileDeviceService.class);
 		MobileTeamNotificationService notificationService = mock(MobileTeamNotificationService.class);
 		com.toy.nar.app.auth.profile.ProfileService profileService =
@@ -61,6 +64,7 @@ class AuthControllerOnboardingNotificationTest {
 				refreshTokenRepository,
 				teamRepository,
 				playerRepository,
+				rosterFinder,
 				mobileDeviceService,
 				notificationService,
 				profileService,
@@ -134,8 +138,7 @@ class AuthControllerOnboardingNotificationTest {
 		when(context.playerRepository.findAllById(java.util.Set.of(10L, 11L, 12L, 13L)))
 				.thenReturn(players);
 		var lckOpts = lckOptions(players);
-		when(context.playerRepository.findLckPlayerOptions(eq("LCK"), eq(2026), eq(1L), isNull(), any()))
-				.thenReturn(new org.springframework.data.domain.PageImpl<>(lckOpts));
+		when(context.rosterFinder.findSelectable(eq(1L), isNull())).thenReturn(lckOpts);
 
 		var response = context.controller.onboarding(
 				7L,
@@ -157,8 +160,7 @@ class AuthControllerOnboardingNotificationTest {
 		when(context.teamRepository.findAllByCodeIn(LckTeamCatalog.TEAM_CODES)).thenReturn(List.of(team));
 		when(context.playerRepository.findAllById(java.util.Set.of(10L))).thenReturn(List.of(player));
 		var lckOpts = lckOptions(List.of());
-		when(context.playerRepository.findLckPlayerOptions(eq("LCK"), eq(2026), eq(1L), isNull(), any()))
-				.thenReturn(new org.springframework.data.domain.PageImpl<>(lckOpts));
+		when(context.rosterFinder.findSelectable(eq(1L), isNull())).thenReturn(lckOpts);
 
 		assertThatThrownBy(() -> context.controller.onboarding(
 				7L,
@@ -173,15 +175,14 @@ class AuthControllerOnboardingNotificationTest {
 		Team t1 = team(1L, "T1", "T1");
 		when(context.teamRepository.findAllByCodeIn(LckTeamCatalog.TEAM_CODES)).thenReturn(List.of(t1));
 		var lckOpts = lckOptions(List.of());
-		when(context.playerRepository.findLckPlayerOptions(eq("LCK"), eq(2026), eq(1L), isNull(), any()))
-				.thenReturn(new org.springframework.data.domain.PageImpl<>(lckOpts));
+		when(context.rosterFinder.findSelectable(eq(1L), isNull())).thenReturn(lckOpts);
 
 		var teams = context.controller.getOnboardingTeams(2026);
 		context.controller.getOnboardingPlayers(2026, 1L);
 
 		assertThat(teams.getBody()).isNotNull();
 		assertThat(teams.getBody()).extracting("code").containsExactly("T1");
-		verify(context.playerRepository).findLckPlayerOptions(eq("LCK"), eq(2026), eq(1L), isNull(), any());
+		verify(context.rosterFinder).findSelectable(eq(1L), isNull());
 	}
 
 	/**
@@ -201,8 +202,7 @@ class AuthControllerOnboardingNotificationTest {
 		when(context.teamRepository.findAllByCodeIn(LckTeamCatalog.TEAM_CODES)).thenReturn(List.of(team));
 		when(context.playerRepository.findAllById(java.util.Set.of(10L))).thenReturn(List.of(faker));
 		var lckOpts = lckOptions(List.of(faker));
-		when(context.playerRepository.findLckPlayerOptions(eq("LCK"), eq(2026), eq(1L), isNull(), any()))
-				.thenReturn(new org.springframework.data.domain.PageImpl<>(lckOpts));
+		when(context.rosterFinder.findSelectable(eq(1L), isNull())).thenReturn(lckOpts);
 		// 트랜잭션 커밋 시점의 중복키를 재현: 첫 execute 는 예외, 흡수 후 재조회 execute 는 정상 실행
 		var template = mock(org.springframework.transaction.support.TransactionTemplate.class);
 		when(template.execute(any()))
@@ -229,6 +229,7 @@ class AuthControllerOnboardingNotificationTest {
 		RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
 		TeamRepository teamRepository = mock(TeamRepository.class);
 		PlayerRepository playerRepository = mock(PlayerRepository.class);
+		PlayerRosterFinder rosterFinder = mock(PlayerRosterFinder.class);
 		MobileDeviceService mobileDeviceService = mock(MobileDeviceService.class);
 		MobileTeamNotificationService notificationService = mock(MobileTeamNotificationService.class);
 		com.toy.nar.app.auth.profile.ProfileService profileService =
@@ -246,6 +247,7 @@ class AuthControllerOnboardingNotificationTest {
 				refreshTokenRepository,
 				teamRepository,
 				playerRepository,
+				rosterFinder,
 				mobileDeviceService,
 				notificationService,
 				profileService,
@@ -259,6 +261,7 @@ class AuthControllerOnboardingNotificationTest {
 				memberRepository,
 				teamRepository,
 				playerRepository,
+				rosterFinder,
 				notificationService);
 	}
 
@@ -286,6 +289,7 @@ class AuthControllerOnboardingNotificationTest {
 			MemberRepository memberRepository,
 			TeamRepository teamRepository,
 			PlayerRepository playerRepository,
+			PlayerRosterFinder rosterFinder,
 			MobileTeamNotificationService notificationService) {
 	}
 
@@ -298,14 +302,10 @@ class AuthControllerOnboardingNotificationTest {
 		return template;
 	}
 
-	/** Player 목록을 LckPlayerOption 프로젝션 목록으로 바꾼다(선수 검증 스텁용). */
-	private static List<com.toy.nar.domain.participant.repository.PlayerRepository.LckPlayerOption> lckOptions(
-			List<Player> players) {
-		return players.stream().map(pl -> {
-			var opt = mock(com.toy.nar.domain.participant.repository.PlayerRepository.LckPlayerOption.class);
-			org.mockito.Mockito.lenient().when(opt.getPlayerId()).thenReturn(pl.getId());
-			org.mockito.Mockito.lenient().when(opt.getPlayerName()).thenReturn(pl.getName());
-			return (com.toy.nar.domain.participant.repository.PlayerRepository.LckPlayerOption) opt;
-		}).toList();
+	/** Player 목록을 로스터 조회 결과로 바꾼다(선수 검증 스텁용). */
+	private static List<RosterPlayer> lckOptions(List<Player> players) {
+		return players.stream()
+				.map(pl -> new RosterPlayer(pl.getId(), pl.getName(), null, null, 1L, "T1", "T1", null))
+				.toList();
 	}
 }
