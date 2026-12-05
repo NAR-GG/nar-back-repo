@@ -87,8 +87,9 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 			""")
 	List<Player> findSoloRankSyncTargets(@Param("leagueName") String leagueName);
 
-	// 백오피스 구독 탭: 구독 가능한 선수(LCK 1군 현재 소속 ∪ 솔랭 계정 보유) + 구독자 수. 인기순(구독자 수 desc) 정렬.
-	// 앱 쪽 정의(PlayerRosterFinder.findSelectable)와 같은 집합이다. platform 무관(KR/EUW1/NA1 모두).
+	// 백오피스 구독 탭: 구독 가능한 선수(LCK 1군 현재 소속 ∪ 솔랭 주계정 보유) ∪ 구독자가 있는 선수 + 구독자 수.
+	// 인기순(구독자 수 desc) 정렬. 앞 둘은 앱 목록(PlayerRosterFinder.findSelectable)과 같은 집합이고, 구독자가 있는 선수를
+	// 더하는 건 자격을 잃은 선수(이탈·2군)의 구독자 수도 탭에서 보이게 하려는 것이다. platform 무관(KR/EUW1/NA1 모두).
 	// 구독 가능 집합을 UNION 서브셋으로 1회 구체화 후 JOIN.
 	// 4초+ 실측(#296)은 idx_player_riot_account_player(V95) 이전이라 지금은 상관 EXISTS 도 ~20ms 다(PlayerRosterQueryService).
 	// 여기선 구독자 수 집계 JOIN 이 붙어 서브셋 조인 형태를 유지한다.
@@ -110,6 +111,8 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 			        UNION
 			        SELECT pra2.player_id FROM player_riot_account pra2
 			          WHERE pra2.enabled = true AND pra2.primary_account = true
+			        UNION
+			        SELECT mfp2.player_id FROM member_favorite_player mfp2
 			     ) sub ON sub.player_id = p.player_id
 			LEFT JOIN teams t ON t.team_id = p.current_team_id
 			LEFT JOIN player_riot_account pra
@@ -128,6 +131,8 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 			        UNION
 			        SELECT pra2.player_id FROM player_riot_account pra2
 			          WHERE pra2.enabled = true AND pra2.primary_account = true
+			        UNION
+			        SELECT mfp2.player_id FROM member_favorite_player mfp2
 			     ) sub ON sub.player_id = p.player_id
 			WHERE (:q IS NULL OR LOWER(p.player_name) LIKE LOWER(CONCAT('%', :q, '%')))
 			""",

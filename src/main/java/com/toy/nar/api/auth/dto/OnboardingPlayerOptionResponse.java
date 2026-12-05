@@ -1,5 +1,6 @@
 package com.toy.nar.api.auth.dto;
 
+import com.toy.nar.app.roster.RosterPlayer;
 import com.toy.nar.domain.participant.entity.Player;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -24,7 +25,7 @@ public record OnboardingPlayerOptionResponse(
         );
     }
 
-    public static OnboardingPlayerOptionResponse from(com.toy.nar.app.roster.RosterPlayer option) {
+    public static OnboardingPlayerOptionResponse from(RosterPlayer option) {
         return new OnboardingPlayerOptionResponse(
                 option.getPlayerId(),
                 option.getPlayerName(),

@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -211,7 +212,7 @@ public class MobilePlayerSubscriptionService {
 	}
 
 	private RosterPlayer requireSelectablePlayer(Long playerId) {
-		return java.util.Optional.ofNullable(playerRosterFinder.findSelectablePlayer(playerId))
+		return Optional.ofNullable(playerRosterFinder.findSelectablePlayer(playerId))
 				.orElseThrow(() -> new ResponseStatusException(
 						HttpStatus.BAD_REQUEST,
 						"구독 가능한 선수가 아닙니다."));

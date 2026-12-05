@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.subscription.dto;
 
+import com.toy.nar.app.roster.RosterPlayer;
 
 public record PlayerSubscriptionResponse(
 		Long playerId,
@@ -16,13 +17,13 @@ public record PlayerSubscriptionResponse(
 
 	/** 목록/구독 응답의 기본값 — 시작 ON, 종료 OFF. */
 	public static PlayerSubscriptionResponse from(
-			com.toy.nar.app.roster.RosterPlayer player,
+			RosterPlayer player,
 			boolean subscribed) {
 		return from(player, subscribed, true, false);
 	}
 
 	public static PlayerSubscriptionResponse from(
-			com.toy.nar.app.roster.RosterPlayer player,
+			RosterPlayer player,
 			boolean subscribed,
 			boolean startEnabled,
 			boolean endEnabled) {
