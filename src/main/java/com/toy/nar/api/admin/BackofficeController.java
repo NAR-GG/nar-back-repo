@@ -67,7 +67,7 @@ import java.util.stream.Collectors;
 /**
  * 백오피스 API. {@code /api/admin/**} 는 SecurityConfig 에서 ROLE_ADMIN 으로 보호된다.
  * 조회 응답은 Spring {@link Page} 형식({@code content}, {@code totalElements}) 그대로 — FE 데이터프로바이더가 흡수한다.
- * 쓰기: 리그 설정 토글, LCK 선수 수정(PUT /players/{id}), 회원/선수/팀 삭제(DELETE).
+ * 쓰기: 리그 설정 토글, 선수 수정(PUT /players/{id}), 회원/선수/팀 삭제(DELETE).
  */
 @RestController
 @RequestMapping("/api/admin")
@@ -388,11 +388,10 @@ public class BackofficeController {
     public PlayerRow updatePlayer(@PathVariable Long id, @RequestBody PlayerUpdateRequest request) {
         return PlayerRow.from(playerAdminService.update(
                 id, request.imageUrl(), request.unlockImage(), request.currentTeamId(),
-                request.unlockGameAccounts(), request.gameAccounts()));
+                request.clearCurrentTeam(), request.unlockGameAccounts(), request.gameAccounts()));
     }
 
     // 선수 이미지 업로드(배포 불필요). 파일은 컨테이너 밖 디렉토리에 저장하고 DB엔 경로만 남긴다.
-    // PUT /players/{id} 와 달리 LCK 게이트가 없다 — LCK CL·LCS 선수도 이미지가 필요하다.
     @PostMapping("/players/{id}/image")
     public PlayerRow uploadPlayerImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
         return PlayerRow.from(playerImageStorageService.upload(id, file));
@@ -539,8 +538,10 @@ public class BackofficeController {
 
     public record GameAccountEntry(String region, String riotId, String tier) {}
 
+    // clearCurrentTeam=true 면 소속 해제(FA·은퇴·코치 전향). currentTeamId 와 함께 보내면 400.
     public record PlayerUpdateRequest(String imageUrl, Boolean unlockImage, Long currentTeamId,
-                                      Boolean unlockGameAccounts, List<GameAccountEntry> gameAccounts) {}
+                                      Boolean clearCurrentTeam, Boolean unlockGameAccounts,
+                                      List<GameAccountEntry> gameAccounts) {}
 
     // region 미지정 시 KR. 해외 선수는 EUW/NA 등 지정(또는 EUW1/NA1 플랫폼 값).
     public record SoloRankPlayerCreateRequest(String name, String imageUrl, String riotId, String region) {}

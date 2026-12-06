@@ -52,13 +52,6 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 			""")
 	Page<Player> searchForBackofficeInLeague(@Param("q") String q, @Param("league") String league, Pageable pageable);
 
-	// 해당 리그 출전 이력 여부. 백오피스 선수 수정의 "LCK만 허용" 서버 검증에 사용.
-	@Query("""
-			SELECT COUNT(gp) > 0 FROM GameParticipant gp
-			WHERE gp.player.id = :playerId AND gp.game.league.leagueName = :leagueName
-			""")
-	boolean hasLeagueParticipation(@Param("playerId") Long playerId, @Param("leagueName") String leagueName);
-
 	Optional<Player> findByPlayerOriginId(String playerOriginId);
 
 	List<Player> findAllByNameInIgnoreCase(Set<String> names);

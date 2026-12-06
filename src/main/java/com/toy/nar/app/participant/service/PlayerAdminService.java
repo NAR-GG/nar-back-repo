@@ -19,14 +19,15 @@ import com.toy.nar.domain.participant.repository.TeamRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 백오피스 선수 수정. LCK 출전 이력이 있는 선수만 허용(서버 강제 — UI 필터만 믿지 않는다).
- * 이미지 수정은 overrideImage로 잠금까지 걸어 자동 동기화 덮어쓰기를 차단한다.
+ * 백오피스 선수 수정. 이미지 수정은 overrideImage로 잠금까지 걸어 자동 동기화 덮어쓰기를 차단한다.
+ *
+ * <p>예전엔 LCK 출전 이력이 있는 선수만 수정할 수 있었다. 로스터가 경기 기록에서 추론되던 시절의 흔적으로,
+ * 이제 로스터는 current_team_id 가 진실 원천이라(PlayerRosterFinder) 신규 영입·승격 선수(출전 0)의 소속을
+ * 여기서 정해야 한다. 어드민 권한이 신뢰 경계다.
  */
 @Service
 @RequiredArgsConstructor
 public class PlayerAdminService {
-
-	private static final String EDITABLE_LEAGUE = "LCK";
 
 	private final com.toy.nar.app.image.ImageCdn imageCdn;
 	private final PlayerRepository playerRepository;
@@ -36,12 +37,14 @@ public class PlayerAdminService {
 
 	@Transactional
 	public Player update(Long playerId, String imageUrl, Boolean unlockImage, Long currentTeamId,
-			Boolean unlockGameAccounts, List<BackofficeController.GameAccountEntry> gameAccounts) {
+			Boolean clearCurrentTeam, Boolean unlockGameAccounts,
+			List<BackofficeController.GameAccountEntry> gameAccounts) {
+		// currentTeamId null 은 "변경 없음"이라 소속 해제(FA·은퇴·코치 전향)는 플래그로 따로 받는다.
+		if (Boolean.TRUE.equals(clearCurrentTeam) && currentTeamId != null) {
+			throw new IllegalArgumentException("소속 해제와 팀 지정을 함께 보낼 수 없습니다");
+		}
 		Player player = playerRepository.findWithCurrentTeamById(playerId)
 				.orElseThrow(() -> new NoSuchElementException("선수를 찾을 수 없습니다: " + playerId));
-		if (!playerRepository.hasLeagueParticipation(playerId, EDITABLE_LEAGUE)) {
-			throw new IllegalStateException("LCK 출전 이력이 있는 선수만 수정할 수 있습니다");
-		}
 		if (Boolean.TRUE.equals(unlockImage)) {
 			player.unlockImage();
 		} else if (imageUrl != null && !imageUrl.isBlank()) {
@@ -54,7 +57,9 @@ public class PlayerAdminService {
 			// Riot 실존 검증 + puuid 즉시 반영. 실패 시 예외 전파 → 트랜잭션 롤백(계정 저장 안 됨).
 			playerRiotAccountSyncService.syncPlayerAccountNow(player);
 		}
-		if (currentTeamId != null) {
+		if (Boolean.TRUE.equals(clearCurrentTeam)) {
+			player.changeCurrentTeam(null);
+		} else if (currentTeamId != null) {
 			Team team = teamRepository.findById(currentTeamId)
 					.orElseThrow(() -> new NoSuchElementException("팀을 찾을 수 없습니다: " + currentTeamId));
 			player.changeCurrentTeam(team);
@@ -62,7 +67,7 @@ public class PlayerAdminService {
 		return player;
 	}
 
-	// 솔랭 전용 선수 등록: LCK 출전 이력 없이도 생성 가능(update 경로와 달리 참여 검증 안 함).
+	// 솔랭 전용 선수 등록.
 	// Riot 404 등 예외는 트랜잭션 롤백 → Player 삽입도 취소된다.
 	@Transactional
 	public Player createSoloRankPlayer(String name, String imageUrl, String riotId, String region) {
@@ -91,7 +96,7 @@ public class PlayerAdminService {
 		return player;
 	}
 
-	// 기존 선수(비-LCK 포함)에 솔랭 계정 부착/교체. create와 달리 Player를 새로 만들지 않고 LCK 게이트도 없다.
+	// 기존 선수(비-LCK 포함)에 솔랭 계정 부착/교체. create와 달리 Player를 새로 만들지 않는다.
 	// 이미 계정이 있으면 riotId/platform을 교체(예: 해외 이적 선수 KR→EUW). Riot 404면 트랜잭션 롤백.
 	@Transactional
 	public Player attachSoloRankAccount(Long playerId, String riotId, String region, String imageUrl) {

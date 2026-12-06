@@ -47,15 +47,37 @@ class PlayerAdminServiceTest {
 	private PlayerAdminService playerAdminService;
 
 	@Test
-	@DisplayName("LCK 출전 이력 없는 선수는 수정 거부")
-	void rejectsNonLckPlayer() {
-		Player player = Player.builder().name("lplOnly").build();
-		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(false);
+	@DisplayName("LCK 출전 이력이 없어도 소속팀을 지정할 수 있다(신규 영입·승격) — 출전 기록을 조회하지 않는다")
+	void assignsTeamWithoutLckParticipation() {
+		Player rookie = Player.builder().name("Haetae").build();
+		Team krx = Team.builder().name("Kiwoom Drx").code("KRX").build();
+		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(rookie));
+		when(teamRepository.findById(9L)).thenReturn(Optional.of(krx));
 
-		assertThatThrownBy(() -> playerAdminService.update(1L, "img.png", null, null, null, null))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("LCK");
+		Player updated = playerAdminService.update(1L, null, null, 9L, null, null, null);
+
+		assertThat(updated.getCurrentTeam()).isSameAs(krx);
+	}
+
+	@Test
+	@DisplayName("clearCurrentTeam=true 면 소속을 비운다(FA·은퇴·코치 전향)")
+	void clearsCurrentTeam() {
+		Player player = Player.builder().name("Lehends").build();
+		player.changeCurrentTeam(Team.builder().name("Nongshim Redforce").code("NS").build());
+		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
+
+		Player updated = playerAdminService.update(1L, null, null, null, true, null, null);
+
+		assertThat(updated.getCurrentTeam()).isNull();
+		verify(teamRepository, never()).findById(any());
+	}
+
+	@Test
+	@DisplayName("소속 해제와 팀 지정을 함께 보내면 IllegalArgumentException, 아무것도 안 바꾼다")
+	void rejectsClearWithTeam() {
+		assertThatThrownBy(() -> playerAdminService.update(1L, null, null, 2L, true, null, null))
+				.isInstanceOf(IllegalArgumentException.class);
+		verify(playerRepository, never()).findWithCurrentTeamById(any());
 	}
 
 	@Test
@@ -64,10 +86,9 @@ class PlayerAdminServiceTest {
 		Player player = Player.builder().name("Faker").build();
 		Team team = Team.builder().name("Gen.G").build();
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 		when(teamRepository.findById(2L)).thenReturn(Optional.of(team));
 
-		Player updated = playerAdminService.update(1L, "manual.png", null, 2L, null, null);
+		Player updated = playerAdminService.update(1L, "manual.png", null, 2L, null, null, null);
 
 		assertThat(updated.getImageUrl()).isEqualTo("manual.png");
 		assertThat(updated.isImageLocked()).isTrue();
@@ -80,9 +101,8 @@ class PlayerAdminServiceTest {
 		Player player = Player.builder().name("Faker").build();
 		player.overrideImage("manual.png");
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 
-		Player updated = playerAdminService.update(1L, null, true, null, null, null);
+		Player updated = playerAdminService.update(1L, null, true, null, null, null, null);
 
 		assertThat(updated.isImageLocked()).isFalse();
 		assertThat(updated.getImageUrl()).isEqualTo("manual.png");
@@ -93,11 +113,10 @@ class PlayerAdminServiceTest {
 	void updatesGameAccounts() throws Exception {
 		Player player = Player.builder().name("Faker").build();
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 		when(objectMapper.writeValueAsString(any()))
 				.thenReturn("[{\"region\":\"KR\",\"riotId\":\"Hide on bush#KR1\",\"tier\":null}]");
 
-		Player updated = playerAdminService.update(1L, null, null, null, null,
+		Player updated = playerAdminService.update(1L, null, null, null, null, null,
 				List.of(new BackofficeController.GameAccountEntry("KR", "Hide on bush#KR1", null)));
 
 		assertThat(updated.getGameAccounts()).contains("Hide on bush#KR1");
@@ -110,9 +129,8 @@ class PlayerAdminServiceTest {
 	void rejectsInvalidRiotId() {
 		Player player = Player.builder().name("Faker").build();
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 
-		assertThatThrownBy(() -> playerAdminService.update(1L, null, null, null, null,
+		assertThatThrownBy(() -> playerAdminService.update(1L, null, null, null, null, null,
 				List.of(new BackofficeController.GameAccountEntry("KR", "NoTagLine", null))))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
@@ -122,11 +140,10 @@ class PlayerAdminServiceTest {
 	void callsSyncOnGameAccountsUpdate() throws Exception {
 		Player player = Player.builder().name("Faker").build();
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 		when(objectMapper.writeValueAsString(any()))
 				.thenReturn("[{\"region\":\"KR\",\"riotId\":\"Hide on bush#KR1\",\"tier\":null}]");
 
-		playerAdminService.update(1L, null, null, null, null,
+		playerAdminService.update(1L, null, null, null, null, null,
 				List.of(new BackofficeController.GameAccountEntry("KR", "Hide on bush#KR1", null)));
 
 		verify(playerRiotAccountSyncService).syncPlayerAccountNow(player);
@@ -137,13 +154,12 @@ class PlayerAdminServiceTest {
 	void propagatesRiotApiException() throws Exception {
 		Player player = Player.builder().name("Faker").build();
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 		when(objectMapper.writeValueAsString(any()))
 				.thenReturn("[{\"region\":\"KR\",\"riotId\":\"Ghost#KR1\",\"tier\":null}]");
 		doThrow(new RiotApiException("계정 없음", 404))
 				.when(playerRiotAccountSyncService).syncPlayerAccountNow(any());
 
-		assertThatThrownBy(() -> playerAdminService.update(1L, null, null, null, null,
+		assertThatThrownBy(() -> playerAdminService.update(1L, null, null, null, null, null,
 				List.of(new BackofficeController.GameAccountEntry("KR", "Ghost#KR1", null))))
 				.isInstanceOf(RiotApiException.class);
 	}
@@ -154,9 +170,8 @@ class PlayerAdminServiceTest {
 		Player player = Player.builder().name("Faker").build();
 		player.overrideGameAccounts("[{\"region\":\"KR\",\"riotId\":\"Hide on bush#KR1\"}]");
 		when(playerRepository.findWithCurrentTeamById(1L)).thenReturn(Optional.of(player));
-		when(playerRepository.hasLeagueParticipation(1L, "LCK")).thenReturn(true);
 
-		playerAdminService.update(1L, null, null, null, true, null);
+		playerAdminService.update(1L, null, null, null, null, true, null);
 
 		verify(playerRiotAccountSyncService, never()).syncPlayerAccountNow(any());
 	}
@@ -178,7 +193,7 @@ class PlayerAdminServiceTest {
 	}
 
 	@Test
-	@DisplayName("attach: 기존 선수에 계정 부착(LCK 게이트 없음, EUW→EUW1)")
+	@DisplayName("attach: 기존 선수에 계정 부착(EUW→EUW1)")
 	void attachesSoloRankAccountToExistingPlayer() throws Exception {
 		Player player = Player.builder().name("Way").build();
 		when(playerRepository.findWithCurrentTeamById(554L)).thenReturn(Optional.of(player));
@@ -190,7 +205,6 @@ class PlayerAdminServiceTest {
 		assertThat(result.getGameAccounts()).contains("gromp#1508");
 		assertThat(result.getImageUrl()).isEqualTo("https://cdn/x.png");
 		verify(playerRiotAccountSyncService).resolveAndSaveInCurrentTransaction(player, "gromp#1508", "EUW1");
-		verify(playerRepository, never()).hasLeagueParticipation(any(), any());
 	}
 
 	@Test
