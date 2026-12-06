@@ -27,6 +27,7 @@ import com.toy.nar.domain.participant.LckTeamCatalog;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.entity.PlayerRiotAccount;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
+import com.toy.nar.domain.participant.repository.PlayerRiotAccountRepository;
 import com.toy.nar.domain.participant.repository.PlayerSoloRankCheerRepository;
 import com.toy.nar.domain.participant.repository.PlayerSoloRankCheerRepository.CheerPlayerRow;
 import com.toy.nar.domain.participant.repository.TeamRepository;
@@ -57,6 +58,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -93,6 +97,7 @@ public class BackofficeController {
     private final NoticeService noticeService;
     private final NoticeImageStorageService noticeImageStorageService;
     private final PlayerSoloRankCheerRepository cheerRepository;
+    private final PlayerRiotAccountRepository playerRiotAccountRepository;
 
     @GetMapping("/members")
     public Page<MemberRow> members(@RequestParam(required = false) String q, Pageable pageable) {
@@ -167,7 +172,8 @@ public class BackofficeController {
         Page<com.toy.nar.domain.participant.entity.Player> page = (leagueParam == null)
                 ? playerRepository.searchForBackoffice(blankToNull(q), pageable)
                 : playerRepository.searchForBackofficeInLeague(blankToNull(q), leagueParam, pageable);
-        return page.map(PlayerRow::from);
+        Map<Long, List<RiotAccountRow>> accounts = trackedAccounts(page.map(Player::getId).getContent());
+        return page.map(p -> PlayerRow.from(p, accounts.getOrDefault(p.getId(), List.of())));
     }
 
     @GetMapping("/teams")
@@ -386,7 +392,7 @@ public class BackofficeController {
     // 선수 수정(이미지 = 수동 잠금 동반, 소속팀 변경·해제, 솔랭 계정 수동 잠금).
     @PutMapping("/players/{id}")
     public PlayerRow updatePlayer(@PathVariable Long id, @RequestBody PlayerUpdateRequest request) {
-        return PlayerRow.from(playerAdminService.update(
+        return playerRow(playerAdminService.update(
                 id, request.imageUrl(), request.unlockImage(), request.currentTeamId(),
                 request.clearCurrentTeam(), request.unlockGameAccounts(), request.gameAccounts()));
     }
@@ -394,7 +400,7 @@ public class BackofficeController {
     // 선수 이미지 업로드(배포 불필요). 파일은 컨테이너 밖 디렉토리에 저장하고 DB엔 경로만 남긴다.
     @PostMapping("/players/{id}/image")
     public PlayerRow uploadPlayerImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
-        return PlayerRow.from(playerImageStorageService.upload(id, file));
+        return playerRow(playerImageStorageService.upload(id, file));
     }
 
     // 계정 넣기 전 검증(저장 없음). 팀원이 riotId·지역을 확정하기 전에 실제 계정·레벨·티어를 확인한다.
@@ -408,14 +414,14 @@ public class BackofficeController {
     @PostMapping("/players/solo-rank")
     @ResponseStatus(HttpStatus.CREATED)
     public PlayerRow createSoloRankPlayer(@RequestBody SoloRankPlayerCreateRequest request) {
-        return PlayerRow.from(playerAdminService.createSoloRankPlayer(
+        return playerRow(playerAdminService.createSoloRankPlayer(
                 request.name(), request.imageUrl(), request.riotId(), request.region()));
     }
 
     // 기존 선수(비-LCK 포함)에 솔랭 계정 부착/교체. 해외 이적 선수 KR→EUW 교체도 이 경로.
     @PostMapping("/players/{id}/solo-rank-account")
     public PlayerRow attachSoloRankAccount(@PathVariable Long id, @RequestBody SoloRankAccountRequest request) {
-        return PlayerRow.from(playerAdminService.attachSoloRankAccount(
+        return playerRow(playerAdminService.attachSoloRankAccount(
                 id, request.riotId(), request.region(), request.imageUrl()));
     }
 
@@ -524,16 +530,41 @@ public class BackofficeController {
                                      String blueTeamName, String redTeamName, String state,
                                      LocalDateTime matchDate, long subscriberCount) {}
 
+    /**
+     * @param gameAccounts 크롤러가 모은 계정 원문(JSON). 알림엔 첫 KR 계정만 쓰여 나머지는 참고용이다.
+     * @param riotAccounts 실제로 추적 중인(켜진) 계정, 주계정 먼저. 백오피스 수정 화면은 이것만 보여 준다.
+     */
     public record PlayerRow(Long id, String name, String realName, String role, Integer age,
                             String imageUrl, Long currentTeamId, String currentTeamName, boolean imageLocked,
-                            String gameAccounts, boolean gameAccountsLocked) {
-        static PlayerRow from(Player p) {
+                            String gameAccounts, boolean gameAccountsLocked, List<RiotAccountRow> riotAccounts) {
+        static PlayerRow from(Player p, List<RiotAccountRow> riotAccounts) {
             var team = p.getCurrentTeam();
             return new PlayerRow(p.getId(), p.getName(), p.getRealName(), p.getRole(), p.getAge(),
                     p.getImageUrl(), team != null ? team.getId() : null,
                     team != null ? team.getName() : null, p.isImageLocked(),
-                    p.getGameAccounts(), p.isGameAccountsLocked());
+                    p.getGameAccounts(), p.isGameAccountsLocked(), riotAccounts);
         }
+    }
+
+    private PlayerRow playerRow(Player p) {
+        return PlayerRow.from(p, trackedAccounts(List.of(p.getId())).getOrDefault(p.getId(), List.of()));
+    }
+
+    // 선수별 켜진 추적 계정(주계정 먼저). 목록은 페이지 단위로 한 번에 읽는다(N+1 방지).
+    private Map<Long, List<RiotAccountRow>> trackedAccounts(Collection<Long> playerIds) {
+        if (playerIds.isEmpty()) {
+            return Map.of();
+        }
+        return groupTracked(playerRiotAccountRepository.findByPlayerIdIn(playerIds));
+    }
+
+    static Map<Long, List<RiotAccountRow>> groupTracked(List<PlayerRiotAccount> accounts) {
+        return accounts.stream()
+                .filter(PlayerRiotAccount::isEnabled)
+                .sorted(Comparator.comparing(PlayerRiotAccount::isPrimaryAccount).reversed()
+                        .thenComparing(PlayerRiotAccount::getId))
+                .map(RiotAccountRow::from)
+                .collect(Collectors.groupingBy(RiotAccountRow::playerId, LinkedHashMap::new, Collectors.toList()));
     }
 
     public record GameAccountEntry(String region, String riotId, String tier) {}
