@@ -7,10 +7,13 @@ import com.toy.nar.domain.member.entity.MemberFavoritePlayer;
 import com.toy.nar.domain.member.repository.MemberFavoritePlayerRepository;
 import com.toy.nar.domain.member.repository.MemberRepository;
 import com.toy.nar.domain.participant.PlayerRoleOrder;
+import com.toy.nar.app.roster.PlayerRosterFinder;
+import com.toy.nar.app.roster.RosterPlayer;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,9 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -31,12 +34,10 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class MobilePlayerSubscriptionService {
 
-	private static final String LEAGUE_NAME = "LCK";
-	private static final int CURRENT_SEASON_YEAR = 2026;
-
 	private final MemberRepository memberRepository;
 	private final MemberFavoritePlayerRepository subscriptionRepository;
 	private final PlayerRepository playerRepository;
+	private final PlayerRosterFinder playerRosterFinder;
 
 	public List<PlayerSubscriptionResponse> getSubscriptions(Long memberId) {
 		requireMember(memberId);
@@ -48,14 +49,14 @@ public class MobilePlayerSubscriptionService {
 		Set<Long> playerIds = subscriptions.stream()
 				.map(subscription -> subscription.getPlayer().getId())
 				.collect(Collectors.toSet());
-		Map<Long, PlayerRepository.LckPlayerOption> playerOptions = playerOptions(playerIds);
+		// 자격과 무관하게 조회한다 — 구독한 선수가 은퇴·이탈해도 내 구독 목록에서 사라지지 않는다.
+		Map<Long, RosterPlayer> players = byId(playerRosterFinder.findByPlayerIds(playerIds));
 
 		return subscriptions.stream()
 				.map(subscription -> {
-					PlayerRepository.LckPlayerOption option =
-							playerOptions.get(subscription.getPlayer().getId());
-					return option == null ? null : PlayerSubscriptionResponse.from(
-							option, true, subscription.isStartEnabled(), subscription.isEndEnabled());
+					RosterPlayer player = players.get(subscription.getPlayer().getId());
+					return player == null ? null : PlayerSubscriptionResponse.from(
+							player, true, subscription.isStartEnabled(), subscription.isEndEnabled());
 				})
 				.filter(response -> response != null)
 				.sorted(ROLE_THEN_NAME)
@@ -70,7 +71,7 @@ public class MobilePlayerSubscriptionService {
 			return List.of();
 		}
 
-		return playerOptions(playerIds).values().stream()
+		return playerRosterFinder.findByPlayerIds(playerIds).stream()
 				.map(option -> {
 					MemberFavoritePlayer subscription = subscriptions.get(option.getPlayerId());
 					return subscription == null
@@ -94,18 +95,8 @@ public class MobilePlayerSubscriptionService {
 			.comparingInt((PlayerSubscriptionResponse response) -> PlayerRoleOrder.of(response.role()))
 			.thenComparing(PlayerSubscriptionResponse::playerName, String.CASE_INSENSITIVE_ORDER);
 
-	private Map<Long, PlayerRepository.LckPlayerOption> playerOptions(Set<Long> playerIds) {
-		Map<Long, PlayerRepository.LckPlayerOption> playerOptions = playerRepository
-				.findLckPlayerOptionsByPlayerIds(LEAGUE_NAME, CURRENT_SEASON_YEAR, playerIds).stream()
-				.collect(Collectors.toMap(
-						PlayerRepository.LckPlayerOption::getPlayerId,
-						option -> option,
-						(existing, ignored) -> existing,
-						LinkedHashMap::new));
-		// LCK 옵션이 없는(은퇴/비출전) 선수는 계정 기준 옵션으로 보완한다.
-		playerRepository.findSoloRankPlayerOptionsByPlayerIds(playerIds)
-				.forEach(option -> playerOptions.putIfAbsent(option.getPlayerId(), option));
-		return playerOptions;
+	private static Map<Long, RosterPlayer> byId(List<RosterPlayer> players) {
+		return players.stream().collect(Collectors.toMap(RosterPlayer::getPlayerId, player -> player));
 	}
 
 	public PlayerSubscriptionPageResponse getAvailablePlayers(
@@ -116,19 +107,19 @@ public class MobilePlayerSubscriptionService {
 			int size) {
 		requireMember(memberId);
 		int safePage = Math.max(0, page);
-		// 상한 300: 구독 가능 선수(2026 LCK 출전자 ∪ 솔랭 계정 보유자)가 100명을 넘어서
+		// 상한 300: 구독 가능 선수(LCK 1군 현재 소속 ∪ 솔랭 계정 보유자)가 100명을 넘어서
 		// 기존 상한 100이면 로스터가 두 페이지로 쪼개졌다. 앱이 목록을 클라이언트에서
 		// 정렬하는데 페이지가 나뉘면 뒤늦게 도착한 선수가 정렬 결과를 흔든다.
-		// 온보딩(AuthController.ONBOARDING_PLAYER_PAGE)이 이미 200으로 같은 쿼리를 통째로 받는다.
+		// 온보딩(AuthController)도 같은 집합을 페이징 없이 통째로 받는다.
 		int safeSize = Math.max(1, Math.min(size, 300));
 		String normalizedQuery = query == null || query.isBlank() ? null : query.trim();
 		Set<Long> subscribedPlayerIds = subscriptionRepository.findPlayerIdsByMemberId(memberId);
-		Page<PlayerRepository.LckPlayerOption> players = playerRepository.findLckPlayerOptions(
-				LEAGUE_NAME,
-				CURRENT_SEASON_YEAR,
-				teamId,
-				normalizedQuery,
-				PageRequest.of(safePage, safeSize));
+		// 선택 가능 선수는 수백 명 규모라 전부 받아 메모리에서 자른다(2026-12 prod 110명).
+		List<RosterPlayer> selectable = playerRosterFinder.findSelectable(teamId, normalizedQuery);
+		int from = (int) Math.min((long) safePage * safeSize, selectable.size()); // 큰 page 값의 int 오버플로 방지
+		int to = Math.min(from + safeSize, selectable.size());
+		Page<RosterPlayer> players = new PageImpl<>(
+				selectable.subList(from, to), PageRequest.of(safePage, safeSize), selectable.size());
 
 		List<PlayerSubscriptionResponse> content = players.getContent().stream()
 				.map(player -> PlayerSubscriptionResponse.from(
@@ -171,7 +162,7 @@ public class MobilePlayerSubscriptionService {
 		requireMember(memberId);
 		playerRepository.findById(playerId)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "선수를 찾을 수 없습니다."));
-		PlayerRepository.LckPlayerOption playerOption = requireLckPlayer(playerId);
+		RosterPlayer playerOption = requireSelectablePlayer(playerId);
 
 		insertWithDeadlockRetry(memberId, playerId);
 		return PlayerSubscriptionResponse.from(playerOption, true);
@@ -220,12 +211,8 @@ public class MobilePlayerSubscriptionService {
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."));
 	}
 
-	private PlayerRepository.LckPlayerOption requireLckPlayer(Long playerId) {
-		return playerRepository.findLckPlayerOption(LEAGUE_NAME, CURRENT_SEASON_YEAR, playerId).stream()
-				.findFirst()
-				.or(() -> playerRepository
-						.findSoloRankPlayerOptionsByPlayerIds(Set.of(playerId)).stream()
-						.findFirst())
+	private RosterPlayer requireSelectablePlayer(Long playerId) {
+		return Optional.ofNullable(playerRosterFinder.findSelectablePlayer(playerId))
 				.orElseThrow(() -> new ResponseStatusException(
 						HttpStatus.BAD_REQUEST,
 						"구독 가능한 선수가 아닙니다."));

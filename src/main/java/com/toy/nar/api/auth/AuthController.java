@@ -31,6 +31,8 @@ import com.toy.nar.domain.member.repository.MemberRepository;
 import com.toy.nar.domain.member.service.FavoriteTeamChangePolicy;
 import com.toy.nar.domain.member.repository.MemberSocialRepository;
 import com.toy.nar.domain.member.repository.RefreshTokenRepository;
+import com.toy.nar.app.roster.PlayerRosterFinder;
+import com.toy.nar.app.roster.RosterPlayer;
 import com.toy.nar.domain.participant.LckTeamCatalog;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.entity.Team;
@@ -71,17 +73,12 @@ import static org.springframework.http.HttpStatus.*;
 @Tag(name = "8. 인증 / 로그인", description = "소셜 로그인과 JWT 기반 사용자 인증 API")
 public class AuthController {
 
-    private static final int DEFAULT_ONBOARDING_YEAR = 2026;
 
     /** 리프레시 회전 grace — 구 토큰이 이 시간만큼 더 살아 동시 리프레시의 늦은 쪽도 성공한다. */
     private static final Duration ROTATION_GRACE = Duration.ofSeconds(60);
 
     /** 잔여 수명이 이보다 길면 회전하지 않는다. 만료 14일 기준 기기당 7일에 한 번만 회전한다. */
     private static final Duration ROTATION_SKIP_THRESHOLD = Duration.ofDays(7);
-
-    /** 온보딩 선수 목록은 페이징 없이 전체를 쓴다. LCK 로스터는 한 시즌 100명 미만이라 상한 200이면 충분하다. */
-    private static final org.springframework.data.domain.PageRequest ONBOARDING_PLAYER_PAGE =
-            org.springframework.data.domain.PageRequest.of(0, 200);
 
     private static final List<OnboardingLeagueOptionResponse> ONBOARDING_LEAGUES = List.of(
             new OnboardingLeagueOptionResponse(
@@ -121,6 +118,7 @@ public class AuthController {
     private final RefreshTokenRepository refreshTokenRepository;
     private final TeamRepository teamRepository;
     private final PlayerRepository playerRepository;
+    private final PlayerRosterFinder playerRosterFinder;
     private final MobileDeviceService mobileDeviceService;
     private final MobileTeamNotificationService mobileTeamNotificationService;
     private final ProfileService profileService;
@@ -226,8 +224,9 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "팀 목록 조회 성공")
     @GetMapping("/onboarding/teams")
     public ResponseEntity<List<OnboardingTeamOptionResponse>> getOnboardingTeams(
-            @Parameter(description = "연도", example = "2026") @RequestParam(defaultValue = "2026") int year) {
-        List<OnboardingTeamOptionResponse> teams = findSelectableTeams(year).stream()
+            // 앱 호환용으로 받기만 한다. 팀 목록은 LckTeamCatalog 고정이라 연도와 무관하다.
+            @Parameter(description = "연도(무시됨)", example = "2026") @RequestParam(defaultValue = "2026") int year) {
+        List<OnboardingTeamOptionResponse> teams = findSelectableTeams().stream()
                 .map(OnboardingTeamOptionResponse::from)
                 .toList();
         return ResponseEntity.ok(teams);
@@ -235,21 +234,18 @@ public class AuthController {
 
     @Operation(
             summary = "온보딩용 선수 목록 조회",
-            description = "온보딩 화면의 2026 LCK 선수 목록을 조회합니다. teamId를 전달하면 해당 팀 선수만 조회합니다."
+            description = "온보딩 화면의 선수 목록을 조회합니다(LCK 1군 현재 소속 ∪ 솔랭 계정 보유자). teamId를 전달하면 해당 팀 소속만 조회합니다."
     )
     @ApiResponse(responseCode = "200", description = "선수 목록 조회 성공")
     @GetMapping("/onboarding/players")
     public ResponseEntity<List<OnboardingPlayerOptionResponse>> getOnboardingPlayers(
-            @Parameter(description = "연도", example = "2026") @RequestParam(defaultValue = "2026") int year,
+            // 앱 호환용으로 받기만 한다. 로스터는 시즌이 아니라 현재 소속(current_team_id) 기준이다.
+            @Parameter(description = "연도(무시됨)", example = "2026") @RequestParam(defaultValue = "2026") int year,
             @Parameter(description = "팀 ID", example = "1") @RequestParam(required = false) Long teamId) {
         if (teamId != null) {
             validateSelectableTeam(teamId);
         }
-        // findLckPlayerOptions 는 ROW_NUMBER 기반이라 상관 서브쿼리 없이 한 번에 스캔한다.
-        // 예전 findOnboardingPlayers(상관 MAX 서브쿼리)는 실측 팀 지정 1.1초·전체 7.2초로,
-        // 온보딩 응답 지연 → 연타 → 중복키 500 폭주의 근원이었다.
-        List<OnboardingPlayerOptionResponse> players = playerRepository
-                .findLckPlayerOptions("LCK", DEFAULT_ONBOARDING_YEAR, teamId, null, ONBOARDING_PLAYER_PAGE)
+        List<OnboardingPlayerOptionResponse> players = playerRosterFinder.findSelectable(teamId, null)
                 .stream()
                 .map(OnboardingPlayerOptionResponse::from)
                 .toList();
@@ -476,7 +472,7 @@ public class AuthController {
         return ResponseEntity.ok(cloudinarySignatureService.buildCommunityUpload(memberId, timestamp));
     }
 
-    private List<Team> findSelectableTeams(int year) {
+    private List<Team> findSelectableTeams() {
         Map<String, Team> teamsByCode = teamRepository.findAllByCodeIn(LckTeamCatalog.TEAM_CODES).stream()
                 .filter(team -> team.getCode() != null)
                 .collect(Collectors.toMap(
@@ -491,7 +487,7 @@ public class AuthController {
     }
 
     private void validateSelectableTeam(Long teamId) {
-        boolean isSelectableTeam = findSelectableTeams(DEFAULT_ONBOARDING_YEAR).stream()
+        boolean isSelectableTeam = findSelectableTeams().stream()
                 .anyMatch(team -> team.getId().equals(teamId));
         if (!isSelectableTeam) {
             throw new ResponseStatusException(BAD_REQUEST, "LCK에 속하지 않는 팀입니다");
@@ -511,10 +507,9 @@ public class AuthController {
             throw new ResponseStatusException(NOT_FOUND, "선수를 찾을 수 없습니다");
         }
 
-        Set<Long> selectablePlayerIds = playerRepository
-                .findLckPlayerOptions("LCK", DEFAULT_ONBOARDING_YEAR, teamId, null, ONBOARDING_PLAYER_PAGE)
+        Set<Long> selectablePlayerIds = playerRosterFinder.findSelectable(teamId, null)
                 .stream()
-                .map(PlayerRepository.LckPlayerOption::getPlayerId)
+                .map(RosterPlayer::getPlayerId)
                 .collect(Collectors.toSet());
         boolean hasUnavailablePlayer = requestedIds.stream()
                 .anyMatch(playerId -> !selectablePlayerIds.contains(playerId));
