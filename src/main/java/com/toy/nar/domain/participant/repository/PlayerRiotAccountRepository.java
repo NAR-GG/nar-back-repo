@@ -20,7 +20,7 @@ public interface PlayerRiotAccountRepository extends JpaRepository<PlayerRiotAcc
 
 	Optional<PlayerRiotAccount> findByPuuid(String puuid);
 
-	// 솔랭 팀 백필 — 판에 들어온 선수들의 계정(puuid·플랫폼). 꺼진 계정도 옛 판을 했을 수 있어 다 본다.
+	// 꺼진 계정까지 전부. 솔랭 팀 백필(꺼진 계정도 옛 판을 했을 수 있다)과 백오피스 선수 목록(켜진 것만 걸러 쓴다)이 같이 쓴다.
 	List<PlayerRiotAccount> findByPlayerIdIn(Collection<Long> playerIds);
 
 	// 선수 페이지 계정 칩 — 주계정 먼저.
