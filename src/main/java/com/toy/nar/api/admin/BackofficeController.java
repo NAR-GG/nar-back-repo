@@ -383,7 +383,7 @@ public class BackofficeController {
         return Map.of("url", noticeImageStorageService.upload(file));
     }
 
-    // LCK 선수 한정 수정(이미지 = 수동 잠금 동반, 소속팀 변경, 솔랭 계정 수동 잠금). 서버에서 LCK 출전 이력 검증.
+    // 선수 수정(이미지 = 수동 잠금 동반, 소속팀 변경·해제, 솔랭 계정 수동 잠금).
     @PutMapping("/players/{id}")
     public PlayerRow updatePlayer(@PathVariable Long id, @RequestBody PlayerUpdateRequest request) {
         return PlayerRow.from(playerAdminService.update(
