@@ -21,8 +21,7 @@ import lombok.RequiredArgsConstructor;
  * overwrite 로 덮어쓰므로 고아 자산이 쌓이지 않고, 반환 URL 에 버전(/v{ts}/)이 박혀
  * 재업로드 시 캐시 무효화가 따로 필요 없다. 서버에 상태가 없어 볼륨·백업 걱정도 없다.
  *
- * <p>{@code PUT /players/{id}}(LCK 출전 이력 필수)와 달리 리그 게이트가 없다. LCK CL·LCS 선수도
- * 이미지가 필요하고, 부착 API의 imageUrl 경로는 {@code setImageUrl}이라 잠금이 걸리지 않았다.
+ * <p>부착 API의 imageUrl 경로는 {@code setImageUrl}이라 잠금이 걸리지 않았다.
  * 여기서는 {@code overrideImage}로 저장해 자동 동기화가 덮어쓰지 못하게 잠근다.
  */
 @Service
