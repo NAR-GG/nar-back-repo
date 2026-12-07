@@ -12,7 +12,11 @@ CREATE TABLE players (
     player_origin_id VARCHAR(255),
     player_name VARCHAR(100) NOT NULL UNIQUE,
     image_url VARCHAR(255),
-    role VARCHAR(20)
+    role VARCHAR(20),
+    -- V12(베이스라인 이전) 프로필 칸. 선수 페이지 위키의 기본 정보가 읽는다.
+    real_name VARCHAR(100),
+    birth_date VARCHAR(10),
+    age INT
 );
 
 -- 프로덕션에는 V26·V27(베이스라인 이전)부터 존재. V95 가 선수당 1계정 유니크를 푼다.
@@ -46,7 +50,15 @@ CREATE TABLE league_match (
     match_date DATETIME,
     state VARCHAR(50),
     blue_score INT DEFAULT 0,
-    red_score INT DEFAULT 0
+    red_score INT DEFAULT 0,
+    -- V6·V13(베이스라인 이전) 팀 칸. 선수 페이지 일정 탭이 읽는다.
+    match_title VARCHAR(255),
+    blue_team_code VARCHAR(255),
+    blue_team_name VARCHAR(255),
+    blue_team_image_url VARCHAR(255),
+    red_team_code VARCHAR(255),
+    red_team_name VARCHAR(255),
+    red_team_image_url VARCHAR(255)
 );
 
 CREATE INDEX idx_league_match_name_date ON league_match (league_name, match_date DESC);

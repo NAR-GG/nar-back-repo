@@ -44,6 +44,15 @@ public enum ErrorCode {
 	SOLO_RANK_NOT_LIVE(HttpStatus.CONFLICT, "지금 솔로 랭크 중이 아닌 선수입니다."),
 	SOLO_RANK_CHEER_RATE_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "응원을 너무 빠르게 보내고 있습니다."),
 
+	/* 선수 페이지 · 팬 위키 */
+	PLAYER_NOT_FOUND(HttpStatus.NOT_FOUND, "선수를 찾을 수 없습니다."),
+	PLAYER_WIKI_CONFLICT(HttpStatus.CONFLICT, "다른 사람이 먼저 고쳤어요. 새로 불러온 뒤 다시 저장해 주세요."),
+	PLAYER_WIKI_REVISION_NOT_FOUND(HttpStatus.NOT_FOUND, "수정 이력을 찾을 수 없습니다."),
+	PLAYER_FAN_EDIT_BLOCKED(HttpStatus.FORBIDDEN, "신고가 확정되어 편집·작성이 제한되었습니다."),
+	PLAYER_INFO_REQUEST_PENDING(HttpStatus.CONFLICT, "이미 검토 중인 항목입니다."),
+	PLAYER_CHEER_MESSAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "응원 한마디를 찾을 수 없습니다."),
+	PLAYER_FAN_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "검토할 항목을 찾을 수 없습니다."),
+
 	/* 500 INTERNAL_SERVER_ERROR : 서버 내부 오류 */
 	INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
 	DATA_INTEGRITY_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "게임 데이터의 무결성이 훼손되었습니다. (팀/선수 정보 누락)");

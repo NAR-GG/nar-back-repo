@@ -64,7 +64,9 @@ public class CommunityModerationService {
 		}
 
 		long pending = reportRepository.countPending(targetType, request.targetId());
-		int threshold = targetType == TargetType.IMAGE ? IMAGE_ALERT_THRESHOLD : TEXT_ALERT_THRESHOLD;
+		// 선수 페이지 대상은 운영 확정이 있어야 편집 차단이 걸리므로 첫 신고부터 알린다.
+		int threshold = targetType == TargetType.IMAGE || targetType.playerPage()
+				? IMAGE_ALERT_THRESHOLD : TEXT_ALERT_THRESHOLD;
 		// 정확히 임계에 닿는 순간만 — 이후 매 신고마다 쏘면 같은 글로 알림이 도배된다.
 		if (pending == threshold) {
 			List<Object[]> reasonRows = reportRepository.countPendingByReason(targetType, request.targetId());

@@ -48,6 +48,11 @@ public class CommunityModerationRepository {
 					+ " WHERE id = ? AND status = 'VISIBLE'";
 			case IMAGE -> "SELECT image_url FROM community_post_image"
 					+ " WHERE id = ? AND status = 'VISIBLE'";
+			// 운영 조치(member_id NULL) 리비전은 신고 대상이 아니다.
+			case WIKI_REVISION -> "SELECT CONCAT(COALESCE(section_titles, ''), ' — ', COALESCE(summary, ''))"
+					+ " FROM player_wiki_revision WHERE id = ? AND status = 'VISIBLE' AND member_id IS NOT NULL";
+			case CHEER_MESSAGE -> "SELECT LEFT(body, 80) FROM player_cheer_message"
+					+ " WHERE id = ? AND status = 'VISIBLE'";
 		};
 		return jdbcTemplate.query(sql, rs -> rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.empty(),
 				targetId);

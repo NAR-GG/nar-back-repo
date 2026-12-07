@@ -27,7 +27,16 @@ import lombok.NoArgsConstructor;
 public class CommunityReport {
 
 	public enum TargetType {
-		POST, COMMENT, IMAGE
+		POST, COMMENT, IMAGE,
+		/** 선수 팬 위키 수정 1건(player_wiki_revision). 확정하면 그 수정을 되돌린다. */
+		WIKI_REVISION,
+		/** 선수 응원 한마디(player_cheer_message). 확정하면 숨긴다. */
+		CHEER_MESSAGE;
+
+		/** 선수 페이지 대상 — 확정을 백오피스에서 하고, 확정 2회면 작성자의 편집·한마디가 막힌다. */
+		public boolean playerPage() {
+			return this == WIKI_REVISION || this == CHEER_MESSAGE;
+		}
 	}
 
 	public enum Reason {
