@@ -141,7 +141,7 @@ class MobilePlayerFanController(
         @AuthenticationPrincipal memberId: Long?,
     ): CheerMessagePage = cheerService.messages(playerId, memberId, cursor, size.coerceIn(1, 50))
 
-    @Operation(summary = "응원 한마디 쓰기", description = "1~100자. 편집 차단 회원은 403 PLAYER_FAN_EDIT_BLOCKED.")
+    @Operation(summary = "응원 한마디 쓰기", description = "1~40자. 편집 차단 회원은 403 PLAYER_FAN_EDIT_BLOCKED.")
     @PostMapping("/cheer-messages")
     @ResponseStatus(HttpStatus.CREATED)
     fun writeMessage(

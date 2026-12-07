@@ -190,7 +190,7 @@ class PlayerCheerService(
 
     companion object {
         const val MAX_COUNT_PER_REQUEST = 30
-        const val MAX_MESSAGE_LENGTH = 100
+        const val MAX_MESSAGE_LENGTH = 40 // 목업 입력창 40자
         private const val RANKING_SIZE = 3
     }
 }

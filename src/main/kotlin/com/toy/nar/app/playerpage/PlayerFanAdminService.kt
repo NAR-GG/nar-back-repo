@@ -40,7 +40,7 @@ class PlayerFanAdminService(
             SELECT r.target_type, r.target_id, COUNT(*) AS cnt, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first_at,
                    COALESCE(w.player_id, m.player_id) AS player_id,
                    CASE WHEN r.target_type = 'WIKI_REVISION'
-                        THEN CONCAT(COALESCE(w.section_titles, ''), ' — ', COALESCE(w.summary, '')) ELSE m.body END AS preview
+                        THEN CONCAT(COALESCE(REPLACE(w.section_titles, CHAR(31), ' · '), ''), ' — ', COALESCE(w.summary, '')) ELSE m.body END AS preview
             FROM community_report r
             LEFT JOIN player_wiki_revision w ON r.target_type = 'WIKI_REVISION' AND w.id = r.target_id
             LEFT JOIN player_cheer_message m ON r.target_type = 'CHEER_MESSAGE' AND m.id = r.target_id
@@ -136,7 +136,7 @@ class PlayerFanAdminService(
         val deletions = jdbc.query(
             "SELECT id, section_id, paragraph_id FROM player_wiki_deletion WHERE revision_id = :id AND status = 'PENDING'", params,
         ) { rs, _ -> Triple(rs.getLong(1), rs.getString(2), rs.getString(3)) }
-        deletions.forEach { mark("player_wiki_deletion", it.first, "REJECTED", adminId) }
+            .filter { mark("player_wiki_deletion", it.first, "REJECTED", adminId) } // 동시에 다른 운영자가 처리한 건 빼고
         wikiService.operatorEdit(playerId, PlayerWikiService.KIND_REVERT, "신고 확정으로 되돌림") { current ->
             val restored = deletions.fold(current) { c, d -> PlayerWikiEditor.rejectDeletion(c, d.second, d.third) }
             PlayerWikiEditor.revert(restored, before, after)
@@ -152,9 +152,17 @@ class PlayerFanAdminService(
         ) { rs, _ -> Triple(rs.getLong(1), rs.getString(2), rs.getString(3)) }.firstOrNull() ?: notFound()
         mark("player_info_request", id, if (approve) "APPROVED" else "REJECTED", adminId)
         if (!approve) return
-        val column = PlayerFanSubmissionService.InfoField.valueOf(row.second).column ?: return
+        val field = PlayerFanSubmissionService.InfoField.valueOf(row.second)
+        val column = field.column ?: return
+        // 본명·생년월일은 매일 프로필 크롤러가 덮어쓰는 칸이라 잠근다(Player.updateProfile). 생년월일이면 나이도 맞춘다.
+        val extra = when (field) {
+            PlayerFanSubmissionService.InfoField.REAL_NAME -> ", profile_locked = TRUE"
+            PlayerFanSubmissionService.InfoField.BIRTH_DATE ->
+                ", profile_locked = TRUE, age = TIMESTAMPDIFF(YEAR, :value, CURRENT_DATE)"
+            else -> ""
+        }
         jdbc.update(
-            "UPDATE players SET $column = :value WHERE player_id = :playerId", // column 은 enum 상수
+            "UPDATE players SET $column = :value$extra WHERE player_id = :playerId", // column·extra 는 상수
             MapSqlParameterSource("value", row.third).addValue("playerId", row.first),
         )
     }
@@ -168,12 +176,12 @@ class PlayerFanAdminService(
         mark("player_fan_event", id, if (approve) "APPROVED" else "REJECTED", adminId)
     }
 
-    private fun mark(table: String, id: Long, status: String, adminId: Long?) {
+    /** PENDING 일 때만 바꾼다. 바꿨으면 true. */
+    private fun mark(table: String, id: Long, status: String, adminId: Long?): Boolean =
         jdbc.update(
-            "UPDATE $table SET status = :status, handled_by = :adminId, handled_at = NOW(3) WHERE id = :id",
+            "UPDATE $table SET status = :status, handled_by = :adminId, handled_at = NOW(3) WHERE id = :id AND status = 'PENDING'",
             MapSqlParameterSource("id", id).addValue("status", status).addValue("adminId", adminId),
-        )
-    }
+        ) > 0
 
     private fun notFound(): Nothing = throw CustomException(ErrorCode.PLAYER_FAN_ITEM_NOT_FOUND)
 

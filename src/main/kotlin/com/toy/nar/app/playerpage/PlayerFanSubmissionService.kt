@@ -26,8 +26,9 @@ class PlayerFanSubmissionService(
 ) {
 
     /** 잠긴 기본 정보. TEAM 은 승인해도 자동 반영하지 않는다(백오피스 선수 수정으로 바꾼다). */
-    enum class InfoField(val column: String?) {
-        REAL_NAME("real_name"), BIRTH_DATE("birth_date"), NATIONALITY("nationality"), BIRTHPLACE("birthplace"), TEAM(null)
+    enum class InfoField(val column: String?, val maxLength: Int) {
+        REAL_NAME("real_name", 100), BIRTH_DATE("birth_date", 10), NATIONALITY("nationality", 50),
+        BIRTHPLACE("birthplace", 100), TEAM(null, 100),
     }
 
     /** 일정 제보 종류 화이트리스트. 이동 동선·숙소 같은 항목은 아예 없다. */
@@ -38,8 +39,10 @@ class PlayerFanSubmissionService(
         val member = requireLogin(memberId)
         guard.requirePlayer(playerId)
         val field = parse<InfoField>(request.field)
-        val proposed = text(request.proposedValue, 100, required = true)!!
-        if (field == InfoField.BIRTH_DATE && runCatching { LocalDate.parse(proposed) }.isFailure) invalid() // YYYY-MM-DD
+        val proposed = text(request.proposedValue, field.maxLength, required = true)!!
+        if (field == InfoField.BIRTH_DATE &&
+            (!BIRTH_DATE.matches(proposed) || runCatching { LocalDate.parse(proposed) }.isFailure)
+        ) invalid()
         val evidence = url(request.evidenceUrl)
         val memo = text(request.memo, 300, required = false)
 
@@ -180,6 +183,7 @@ class PlayerFanSubmissionService(
         kst.atZone(KST).withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime()
 
     companion object {
+        private val BIRTH_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
         private const val DEFAULT_WEEKS = 4L
         private const val MAX_DAYS = 62L
     }

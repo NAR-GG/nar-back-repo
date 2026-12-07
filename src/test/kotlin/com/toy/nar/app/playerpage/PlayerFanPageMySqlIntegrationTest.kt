@@ -167,6 +167,9 @@ class PlayerFanPageMySqlIntegrationTest {
         assertThat(reverted.sections[1].paragraphs.single().text).isEqualTo("탱커를 잘 한다.")
         assertThat(wiki.revisions(10, null, null, 10).items.first().kind).isEqualTo("REVERT")
         assertThat(moderation.findVisibleTargetPreview(TargetType.WIKI_REVISION, vandalRevision)).isEmpty()
+        val detail = wiki.revision(10, vandalRevision)
+        assertThat(detail.hidden).isTrue()
+        assertThat(detail.after).isEqualTo(detail.before) // 되돌린 원문은 다시 내보내지 않는다
         assertThat(guard.strikes(3)).isEqualTo(1) // 신고자 2명이어도 대상 1건 = 1회
         assertThat(reverted.editBlocked).isFalse()
 
@@ -213,6 +216,18 @@ class PlayerFanPageMySqlIntegrationTest {
         val info = wiki.get(10, null)
         assertThat(info.info.birthDate).isEqualTo("2000-07-22")
         assertThat(info.pendingInfoFields).isEmpty()
+        // 매일 프로필 크롤러가 덮어쓰지 못하게 잠기고, 나이도 맞춰진다.
+        val player = jdbc.queryForMap("SELECT profile_locked, age FROM players WHERE player_id = 10")
+        assertThat(player["profile_locked"]).isEqualTo(true)
+        // age 는 DB 의 실제 오늘 기준이다(고정 시계가 아님).
+        assertThat(player["age"]).isEqualTo(java.time.Period.between(LocalDate.of(2000, 7, 22), LocalDate.now()).years)
+
+        assertThatThrownBy { // 형식이 맞아도 칸 길이를 넘으면 거부(국적 50자)
+            submissions.requestInfoChange(10, 2, InfoChangeRequest("NATIONALITY", "가".repeat(51), "https://a.com", null))
+        }.isInstanceOf(CustomException::class.java)
+        assertThatThrownBy {
+            submissions.requestInfoChange(10, 2, InfoChangeRequest("BIRTH_DATE", "+12345-01-01", "https://a.com", null))
+        }.isInstanceOf(CustomException::class.java)
     }
 
     @Test

@@ -79,6 +79,17 @@ class PlayerWikiEditorTest {
     }
 
     @Test
+    fun `같은 섹션·문단 id 를 두 번 보내면 거부`() {
+        val dupSection = input(base) + WikiSectionInput("career", "커리어", emptyList())
+        val dupParagraph = input(base).map {
+            if (it.id == "episode") it.copy(paragraphs = listOf(WikiParagraphInput("c1", "복제"))) else it
+        }
+
+        assertThatThrownBy { PlayerWikiEditor.edit(base, dupSection) }.isInstanceOf(CustomException::class.java)
+        assertThatThrownBy { PlayerWikiEditor.edit(base, dupParagraph) }.isInstanceOf(CustomException::class.java)
+    }
+
+    @Test
     fun `빈 문단·너무 긴 문단은 거부`() {
         val blank = input(base).map { if (it.id == "episode") it.copy(paragraphs = listOf(WikiParagraphInput(null, "  "))) else it }
         val long = input(base).map { if (it.id == "episode") it.copy(paragraphs = listOf(WikiParagraphInput(null, "가".repeat(1001)))) else it }

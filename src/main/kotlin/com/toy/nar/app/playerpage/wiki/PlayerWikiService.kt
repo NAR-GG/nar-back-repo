@@ -7,6 +7,7 @@ import com.toy.nar.app.playerpage.requireLogin
 import com.toy.nar.common.error.ErrorCode
 import com.toy.nar.common.error.exception.CustomException
 import org.springframework.dao.DuplicateKeyException
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.support.GeneratedKeyHolder
@@ -139,11 +140,20 @@ class PlayerWikiService(
         return WikiRevisionPage(items, if (hasNext) items.last().id else null)
     }
 
-    /** 이력 상세: 그 저장 직전(before)과 직후(after) 전체 본문. 차이는 앱이 문단 id 로 맞춰 그린다. */
+    /**
+     * 이력 상세: 그 저장 직전(before)과 직후(after) 전체 본문. 차이는 앱이 문단 id 로 맞춰 그린다.
+     * 신고 확정으로 되돌린 수정은 원문을 다시 퍼뜨리지 않도록 after 를 before 로 채우고 hidden=true.
+     */
     @Transactional(readOnly = true)
     fun revision(playerId: Long, revisionId: Long): WikiRevisionDetail {
-        val after = snapshot(playerId, revisionId) ?: throw CustomException(ErrorCode.PLAYER_WIKI_REVISION_NOT_FOUND)
-        return WikiRevisionDetail(revisionId, before(playerId, revisionId).sections, after.sections)
+        val (after, status) = jdbc.query(
+            "SELECT content, status FROM player_wiki_revision WHERE id = :id AND player_id = :playerId",
+            MapSqlParameterSource("id", revisionId).addValue("playerId", playerId),
+        ) { rs, _ -> parse(rs.getString("content")) to rs.getString("status") }.firstOrNull()
+            ?: throw CustomException(ErrorCode.PLAYER_WIKI_REVISION_NOT_FOUND)
+        val before = before(playerId, revisionId).sections
+        val hidden = status == STATUS_REVERTED
+        return WikiRevisionDetail(revisionId, before, if (hidden) before else after.sections, hidden)
     }
 
     // ---- 운영 조치(백오피스) ----
@@ -192,6 +202,9 @@ class PlayerWikiService(
                 jdbc.update("INSERT INTO player_wiki (player_id, content, version) VALUES (:playerId, :content, :version)", params)
             } catch (e: DuplicateKeyException) {
                 throw CustomException(ErrorCode.PLAYER_WIKI_CONFLICT) // 첫 저장이 동시에 두 번
+            } catch (e: PessimisticLockingFailureException) {
+                // 행이 없을 때 FOR UPDATE 는 갭 락이라 동시 첫 저장 두 건이 INSERT 에서 데드락이 날 수 있다.
+                throw CustomException(ErrorCode.PLAYER_WIKI_CONFLICT)
             }
         }
         val keyHolder = GeneratedKeyHolder()
@@ -226,6 +239,7 @@ class PlayerWikiService(
         const val KIND_DELETE_APPROVED = "DELETE_APPROVED"
         const val KIND_DELETE_REJECTED = "DELETE_REJECTED"
         const val KIND_REVERT = "REVERT"
+        const val STATUS_REVERTED = "REVERTED"
         private const val MAX_SUMMARY_LENGTH = 100
         private const val TITLE_SEPARATOR = "\u001F" // 섹션 제목에 쉼표가 들어갈 수 있다
     }
@@ -275,4 +289,10 @@ data class WikiRevisionItem(
 
 data class WikiRevisionPage(val items: List<WikiRevisionItem>, val nextCursor: Long?)
 
-data class WikiRevisionDetail(val revisionId: Long, val before: List<WikiSection>, val after: List<WikiSection>)
+data class WikiRevisionDetail(
+    val revisionId: Long,
+    val before: List<WikiSection>,
+    val after: List<WikiSection>,
+    /** 신고 확정으로 되돌린 수정이면 true — after 는 원문 대신 before 와 같다. */
+    val hidden: Boolean,
+)

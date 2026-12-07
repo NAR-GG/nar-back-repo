@@ -2,9 +2,11 @@
 -- 전부 새 테이블 + players 컬럼 추가라 후방호환이다.
 
 -- 기본 정보 중 지금 없는 두 칸. 정보 수정 신청을 승인하면 채워진다.
+-- profile_locked: 본명·생년월일 신청을 승인하면 켠다. 켜지면 매일 프로필 크롤러가 real_name·birth_date·age 를 덮어쓰지 않는다.
 ALTER TABLE players
-    ADD COLUMN nationality VARCHAR(50)  NULL,
-    ADD COLUMN birthplace  VARCHAR(100) NULL;
+    ADD COLUMN nationality    VARCHAR(50)  NULL,
+    ADD COLUMN birthplace     VARCHAR(100) NULL,
+    ADD COLUMN profile_locked BOOLEAN      NOT NULL DEFAULT FALSE;
 
 -- 선수당 위키 현재본 1행. content 는 섹션·문단 JSON(PlayerWikiContent).
 -- version 은 낙관적 락 — 저장은 baseVersion 이 같을 때만 성공한다(동시 편집 409).

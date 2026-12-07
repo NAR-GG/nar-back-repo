@@ -64,9 +64,15 @@ object PlayerWikiEditor {
     const val MAX_PARAGRAPHS_PER_SECTION = 50
     const val MAX_PARAGRAPH_LENGTH = 1000
     const val MAX_TITLE_LENGTH = 30
+    /** 위키 전체 글자 수 상한. 저장마다 리비전에 전체 스냅샷이 남아서 묶어 둔다. */
+    const val MAX_TOTAL_CHARS = 30_000
 
     fun edit(current: PlayerWikiContent, input: List<WikiSectionInput>): WikiEditResult {
         if (input.size > MAX_SECTIONS) invalid()
+        // 같은 id 를 두 번 보내면 두 번째가 새 섹션·문단으로 복제된다 — 앱 버그라 거부한다.
+        val sectionIds = input.mapNotNull { it.id }
+        val paragraphIds = input.flatMap { it.paragraphs.orEmpty() }.mapNotNull { it.id }
+        if (sectionIds.size != sectionIds.toSet().size || paragraphIds.size != paragraphIds.toSet().size) invalid()
         val currentById = current.sections.associateBy { it.id }
         val requestedIds = input.mapNotNull { it.id }.toSet()
         if (current.sections.any { it.basic && it.id !in requestedIds }) invalid() // 기본 섹션은 못 지운다
@@ -139,6 +145,8 @@ object PlayerWikiEditor {
             }
         }
 
+        val totalChars = edited.sumOf { s -> s.title.length + s.paragraphs.sumOf { it.text.length } }
+        if (totalChars > MAX_TOTAL_CHARS) invalid()
         return WikiEditResult(PlayerWikiContent(edited), deletions, added, removed, touched.toList())
     }
 
