@@ -55,6 +55,11 @@ class PlayerFanAdminController(private val adminService: PlayerFanAdminService) 
     fun infoRequest(@PathVariable id: Long, @PathVariable decision: String, @AuthenticationPrincipal adminId: Long?) =
         adminService.decideInfoRequest(id, approve(decision), adminId)
 
+    @Operation(summary = "선수 프로필 잠금 해제", description = "정보 수정 승인으로 잠긴 본명·생년월일·나이를 풀어 매일 프로필 크롤러가 다시 갱신하게 한다.")
+    @PostMapping("/players/{playerId}/profile-unlock")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun unlockProfile(@PathVariable playerId: Long) = adminService.unlockProfile(playerId)
+
     @Operation(summary = "팬 일정 제보 승인/거절")
     @PostMapping("/fan-events/{id}/{decision}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

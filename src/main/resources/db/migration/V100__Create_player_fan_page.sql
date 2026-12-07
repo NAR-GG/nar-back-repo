@@ -118,13 +118,12 @@ CREATE TABLE player_cheer_weekly (
     CONSTRAINT fk_player_cheer_weekly_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
--- 응원 한마디. status: VISIBLE / DELETED(본인 삭제) / HIDDEN(신고 확정)
+-- 응원 한마디. 좋아요 수는 저장하지 않고 player_cheer_message_like 를 센다. status: VISIBLE / DELETED(본인 삭제) / HIDDEN(신고 확정)
 CREATE TABLE player_cheer_message (
     id         BIGINT AUTO_INCREMENT PRIMARY KEY,
     player_id  BIGINT       NOT NULL,
     member_id  BIGINT       NOT NULL,
     body       VARCHAR(200) NOT NULL,
-    like_count INT          NOT NULL DEFAULT 0,
     status     VARCHAR(20)  NOT NULL DEFAULT 'VISIBLE',
     created_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     INDEX idx_player_cheer_message_player (player_id, status, id),

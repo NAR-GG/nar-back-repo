@@ -3,7 +3,6 @@ package com.toy.nar.app.playerpage
 import com.toy.nar.app.mobile.solorank.SoloRankCheerRateLimiter
 import com.toy.nar.common.error.ErrorCode
 import com.toy.nar.common.error.exception.CustomException
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
@@ -97,7 +96,8 @@ class PlayerCheerService(
             .addValue("cursor", cursor ?: Long.MAX_VALUE).addValue("limit", size + 1)
         val rows = jdbc.query(
             """
-            SELECT cm.id, cm.member_id, m.name AS member_name, m.profile_image_url, cm.body, cm.like_count, cm.created_at,
+            SELECT cm.id, cm.member_id, m.name AS member_name, m.profile_image_url, cm.body, cm.created_at,
+                   (SELECT COUNT(*) FROM player_cheer_message_like l WHERE l.message_id = cm.id) AS like_count,
                    EXISTS(SELECT 1 FROM player_cheer_message_like l WHERE l.message_id = cm.id AND l.member_id = :viewerId) AS liked
             FROM player_cheer_message cm JOIN member m ON m.id = cm.member_id
             WHERE cm.player_id = :playerId AND cm.status = 'VISIBLE' AND cm.id < :cursor
@@ -151,28 +151,23 @@ class PlayerCheerService(
         jdbc.update("UPDATE player_cheer_message SET status = 'DELETED' WHERE id = :id", MapSqlParameterSource("id", messageId))
     }
 
-    /** 좋아요는 멱등이다 — 두 번 눌러도 한 번. like_count 는 실제로 행이 생기거나 지워질 때만 움직인다. */
+    /**
+     * 좋아요는 멱등이다 — 두 번 눌러도 한 번. 수는 저장하지 않고 좋아요 행을 센다(PK 접두 인덱스).
+     * 저장해 두면 탈퇴 CASCADE 로 행만 지워지고 수는 남는다.
+     */
     @Transactional
     fun like(playerId: Long, messageId: Long, memberId: Long?, liked: Boolean): Int {
         val member = requireLogin(memberId)
         visibleOwner(playerId, messageId)
         val params = MapSqlParameterSource("id", messageId).addValue("memberId", member)
-        val changed = if (liked) {
-            try {
-                jdbc.update("INSERT INTO player_cheer_message_like (message_id, member_id) VALUES (:id, :memberId)", params)
-            } catch (e: DuplicateKeyException) {
-                0
-            }
+        if (liked) {
+            jdbc.update("INSERT IGNORE INTO player_cheer_message_like (message_id, member_id) VALUES (:id, :memberId)", params)
         } else {
             jdbc.update("DELETE FROM player_cheer_message_like WHERE message_id = :id AND member_id = :memberId", params)
         }
-        if (changed > 0) {
-            jdbc.update(
-                "UPDATE player_cheer_message SET like_count = GREATEST(like_count + :delta, 0) WHERE id = :id",
-                params.addValue("delta", if (liked) 1 else -1),
-            )
-        }
-        return jdbc.queryForObject("SELECT like_count FROM player_cheer_message WHERE id = :id", params, Int::class.java) ?: 0
+        return jdbc.queryForObject(
+            "SELECT COUNT(*) FROM player_cheer_message_like WHERE message_id = :id", params, Int::class.java,
+        ) ?: 0
     }
 
     private fun visibleOwner(playerId: Long, messageId: Long): Long = jdbc.query(

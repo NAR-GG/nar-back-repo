@@ -192,6 +192,31 @@ object PlayerWikiEditor {
         return PlayerWikiContent(sections)
     }
 
+    const val MASKED_TEXT = "(신고로 가려진 내용)"
+
+    /** 리비전 하나([before] → [after])가 새로 넣거나 바꾼 문단·섹션 제목. 신고 확정 때 이력에서 가릴 대상이다. */
+    fun introduced(before: PlayerWikiContent, after: PlayerWikiContent): Introduced {
+        val beforeTexts = before.sections.flatMap { it.paragraphs }.associate { it.id to it.text }
+        val beforeTitles = before.sections.associate { it.id to it.title }
+        return Introduced(
+            paragraphs = after.sections.flatMap { it.paragraphs }
+                .filter { beforeTexts[it.id] != it.text }.map { it.id to it.text }.toSet(),
+            titles = after.sections.filter { !it.basic && beforeTitles[it.id] != it.title }.map { it.id to it.title }.toSet(),
+        )
+    }
+
+    /** [introduced] 의 (id, 원문) 과 정확히 같은 문단·제목만 가린다. 그 뒤 다른 사람이 고친 값은 둔다. */
+    fun mask(content: PlayerWikiContent, target: Introduced): PlayerWikiContent = PlayerWikiContent(
+        content.sections.map { s ->
+            s.copy(
+                title = if ((s.id to s.title) in target.titles) MASKED_TEXT else s.title,
+                paragraphs = s.paragraphs.map { p -> if ((p.id to p.text) in target.paragraphs) p.copy(text = MASKED_TEXT) else p },
+            )
+        },
+    )
+
+    data class Introduced(val paragraphs: Set<Pair<String, String>>, val titles: Set<Pair<String, String>>)
+
     /** 두 본문의 글자 수 차이(문단 id 기준). 되돌림 이력의 +/− 에 쓴다. */
     fun diff(old: PlayerWikiContent, new: PlayerWikiContent): Pair<Int, Int> {
         val oldTexts = old.sections.flatMap { it.paragraphs }.associate { it.id to it.text }

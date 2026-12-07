@@ -140,6 +140,24 @@ class PlayerWikiEditorTest {
     }
 
     @Test
+    fun `mask 는 그 수정이 넣은 (id, 원문) 만 가린다`() {
+        val vandal = PlayerWikiContent(base.sections.map {
+            if (it.id == "s_nick") it.copy(title = "광고", paragraphs = listOf(WikiParagraph("n1", "낙서"), WikiParagraph("n2", "사세요")))
+            else it
+        })
+        val later = PlayerWikiContent(vandal.sections.map {
+            if (it.id == "s_nick") it.copy(paragraphs = listOf(WikiParagraph("n1", "낙서"), WikiParagraph("n2", "다시 고침"))) else it
+        })
+
+        val target = PlayerWikiEditor.introduced(base, vandal)
+        val masked = PlayerWikiEditor.mask(later, target).sections.last()
+
+        assertThat(target.paragraphs).containsExactlyInAnyOrder("n1" to "낙서", "n2" to "사세요")
+        assertThat(masked.title).isEqualTo(PlayerWikiEditor.MASKED_TEXT)
+        assertThat(masked.paragraphs.map { it.text }).containsExactly(PlayerWikiEditor.MASKED_TEXT, "다시 고침")
+    }
+
+    @Test
     fun `charDiff 는 공통 앞뒤를 뺀 나머지`() {
         assertThat(PlayerWikiEditor.charDiff("abcXYdef", "abcZdef")).isEqualTo(1 to 2)
         assertThat(PlayerWikiEditor.charDiff("", "abc")).isEqualTo(3 to 0)

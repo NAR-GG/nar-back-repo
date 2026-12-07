@@ -141,6 +141,16 @@ class PlayerFanAdminService(
             val restored = deletions.fold(current) { c, d -> PlayerWikiEditor.rejectDeletion(c, d.second, d.third) }
             PlayerWikiEditor.revert(restored, before, after)
         }
+        wikiService.scrubRevision(playerId, targetId, PlayerWikiEditor.introduced(before, after))
+    }
+
+    /** 정보 수정 승인으로 잠긴 본명·생년월일을 풀어 프로필 크롤러가 다시 채우게 한다. */
+    @Transactional
+    fun unlockProfile(playerId: Long) {
+        val updated = jdbc.update(
+            "UPDATE players SET profile_locked = FALSE WHERE player_id = :id", MapSqlParameterSource("id", playerId),
+        )
+        if (updated == 0) throw CustomException(ErrorCode.PLAYER_NOT_FOUND)
     }
 
     /** 정보 수정 신청 승인: TEAM 외에는 players 에 바로 반영. TEAM 은 상태만 바꾸고 선수 수정 화면에서 팀을 바꾼다. */

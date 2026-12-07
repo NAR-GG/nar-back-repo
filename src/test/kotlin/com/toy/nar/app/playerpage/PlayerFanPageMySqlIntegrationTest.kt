@@ -151,8 +151,12 @@ class PlayerFanPageMySqlIntegrationTest {
         val vandal = input(v1.sections).map {
             if (it.id == "playstyle") it.copy(paragraphs = it.paragraphs!!.map { p -> p.copy(text = "낙서") }) else it
         } + WikiSectionInput(null, "광고", listOf(WikiParagraphInput(null, "사세요")))
-        wiki.save(10, 3, PlayerWikiSaveRequest(1, null, vandal))
+        val afterVandal = wiki.save(10, 3, PlayerWikiSaveRequest(1, "광고 넣음", vandal))
         val vandalRevision = lastRevisionId()
+        // 확정 전에 다른 팬이 에피소드를 썼다 — 이 스냅샷에도 낙서가 실려 있다.
+        wiki.save(10, 2, PlayerWikiSaveRequest(2, null, input(afterVandal.sections).map {
+            if (it.id == "episode") it.copy(paragraphs = listOf(WikiParagraphInput(null, "정상 에피소드"))) else it
+        }))
 
         val moderation = CommunityModerationRepository(jdbc)
         assertThat(moderation.findVisibleTargetPreview(TargetType.WIKI_REVISION, vandalRevision)).isPresent()
@@ -165,6 +169,15 @@ class PlayerFanPageMySqlIntegrationTest {
         val reverted = wiki.get(10, 3)
         assertThat(reverted.sections.map { it.title }).containsExactly("커리어", "플레이스타일", "에피소드")
         assertThat(reverted.sections[1].paragraphs.single().text).isEqualTo("탱커를 잘 한다.")
+        assertThat(reverted.sections[2].paragraphs.single().text).isEqualTo("정상 에피소드") // 이후 편집은 남는다
+        // 이력 어디에도 원문이 남지 않는다(되돌림 리비전의 before 포함).
+        assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM player_wiki_revision WHERE content LIKE '%낙서%' OR content LIKE '%사세요%' OR content LIKE '%\"광고\"%'",
+            Int::class.java,
+        )).isZero()
+        val listed = wiki.revisions(10, null, null, 10).items.single { it.id == vandalRevision }
+        assertThat(listed.summary).isNull()
+        assertThat(listed.sectionTitles).isEmpty()
         assertThat(wiki.revisions(10, null, null, 10).items.first().kind).isEqualTo("REVERT")
         assertThat(moderation.findVisibleTargetPreview(TargetType.WIKI_REVISION, vandalRevision)).isEmpty()
         val detail = wiki.revision(10, vandalRevision)
@@ -221,6 +234,8 @@ class PlayerFanPageMySqlIntegrationTest {
         assertThat(player["profile_locked"]).isEqualTo(true)
         // age 는 DB 의 실제 오늘 기준이다(고정 시계가 아님).
         assertThat(player["age"]).isEqualTo(java.time.Period.between(LocalDate.of(2000, 7, 22), LocalDate.now()).years)
+        admin.unlockProfile(10)
+        assertThat(jdbc.queryForObject("SELECT profile_locked FROM players WHERE player_id = 10", Boolean::class.java)).isFalse()
 
         assertThatThrownBy { // 형식이 맞아도 칸 길이를 넘으면 거부(국적 50자)
             submissions.requestInfoChange(10, 2, InfoChangeRequest("NATIONALITY", "가".repeat(51), "https://a.com", null))

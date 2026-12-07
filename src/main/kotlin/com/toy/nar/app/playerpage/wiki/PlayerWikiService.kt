@@ -168,6 +168,28 @@ class PlayerWikiService(
         write(playerId, current, next, null, kind, summary, emptyList(), added, removed, 0)
     }
 
+    /**
+     * 신고 확정된 리비전의 원문을 이력에서 영구히 지운다. 그 리비전과 이후 모든 스냅샷에서 그 리비전이 넣은
+     * 문단·제목을 가림 문구로 바꾸고, 작성자가 쓴 요약·섹션 제목 줄을 비운다.
+     * 되돌림만으로는 이력 상세(before/after)에 원문이 남아 비회원에게도 보인다.
+     */
+    fun scrubRevision(playerId: Long, revisionId: Long, target: PlayerWikiEditor.Introduced) {
+        val params = MapSqlParameterSource("playerId", playerId).addValue("id", revisionId)
+        jdbc.query(
+            "SELECT id, content FROM player_wiki_revision WHERE player_id = :playerId AND id >= :id FOR UPDATE", params,
+        ) { rs, _ -> rs.getLong("id") to rs.getString("content") }.forEach { (id, json) ->
+            val masked = PlayerWikiEditor.mask(parse(json), target)
+            val maskedJson = objectMapper.writeValueAsString(masked)
+            if (maskedJson != json) {
+                jdbc.update(
+                    "UPDATE player_wiki_revision SET content = :content WHERE id = :id",
+                    MapSqlParameterSource("id", id).addValue("content", maskedJson),
+                )
+            }
+        }
+        jdbc.update("UPDATE player_wiki_revision SET summary = NULL, section_titles = NULL WHERE id = :id", params)
+    }
+
     /** 리비전 1건의 직전·직후 본문. 신고 되돌림에 쓴다. */
     fun beforeAndAfter(playerId: Long, revisionId: Long): Pair<PlayerWikiContent, PlayerWikiContent>? =
         snapshot(playerId, revisionId)?.let { before(playerId, revisionId) to it }
