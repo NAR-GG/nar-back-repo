@@ -153,10 +153,12 @@ class PlayerFanPageMySqlIntegrationTest {
         } + WikiSectionInput(null, "광고", listOf(WikiParagraphInput(null, "사세요")))
         val afterVandal = wiki.save(10, 3, PlayerWikiSaveRequest(1, "광고 넣음", vandal))
         val vandalRevision = lastRevisionId()
-        // 확정 전에 다른 팬이 에피소드를 썼다 — 이 스냅샷에도 낙서가 실려 있다.
-        wiki.save(10, 2, PlayerWikiSaveRequest(2, null, input(afterVandal.sections).map {
+        // 확정 전에 다른 팬이 에피소드를 쓰면서 광고 섹션은 지워 달라고 했다 — 이 리비전의 스냅샷·"바뀐 섹션" 줄·
+        // 삭제 요청 미리보기에도 원문이 실린다.
+        wiki.save(10, 2, PlayerWikiSaveRequest(2, null, input(afterVandal.sections).filterNot { it.title == "광고" }.map {
             if (it.id == "episode") it.copy(paragraphs = listOf(WikiParagraphInput(null, "정상 에피소드"))) else it
         }))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM player_wiki_revision WHERE section_titles LIKE '%광고%'", Int::class.java)).isEqualTo(2) // 반달 리비전 + 삭제 요청한 팬의 리비전
 
         val moderation = CommunityModerationRepository(jdbc)
         assertThat(moderation.findVisibleTargetPreview(TargetType.WIKI_REVISION, vandalRevision)).isPresent()
@@ -175,6 +177,11 @@ class PlayerFanPageMySqlIntegrationTest {
             "SELECT COUNT(*) FROM player_wiki_revision WHERE content LIKE '%낙서%' OR content LIKE '%사세요%' OR content LIKE '%\"광고\"%'",
             Int::class.java,
         )).isZero()
+        assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM player_wiki_revision WHERE section_titles LIKE '%광고%' OR summary LIKE '%광고%'", Int::class.java,
+        )).isZero()
+        assertThat(jdbc.queryForList("SELECT preview FROM player_wiki_deletion", String::class.java))
+            .containsOnly(com.toy.nar.app.playerpage.wiki.PlayerWikiEditor.MASKED_TEXT)
         val listed = wiki.revisions(10, null, null, 10).items.single { it.id == vandalRevision }
         assertThat(listed.summary).isNull()
         assertThat(listed.sectionTitles).isEmpty()

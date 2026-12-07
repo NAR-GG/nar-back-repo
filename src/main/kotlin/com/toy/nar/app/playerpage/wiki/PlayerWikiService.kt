@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.support.GeneratedKeyHolder
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 
@@ -173,21 +174,40 @@ class PlayerWikiService(
      * 문단·제목을 가림 문구로 바꾸고, 작성자가 쓴 요약·섹션 제목 줄을 비운다.
      * 되돌림만으로는 이력 상세(before/after)에 원문이 남아 비회원에게도 보인다.
      */
+    // FOR UPDATE 가 의미 있으려면 호출자(신고 확정)의 트랜잭션 안이어야 한다.
+    @Transactional(propagation = Propagation.MANDATORY)
     fun scrubRevision(playerId: Long, revisionId: Long, target: PlayerWikiEditor.Introduced) {
         val params = MapSqlParameterSource("playerId", playerId).addValue("id", revisionId)
+        val maskedTitles = target.titles.map { it.second }.toSet()
         jdbc.query(
-            "SELECT id, content FROM player_wiki_revision WHERE player_id = :playerId AND id >= :id FOR UPDATE", params,
-        ) { rs, _ -> rs.getLong("id") to rs.getString("content") }.forEach { (id, json) ->
-            val masked = PlayerWikiEditor.mask(parse(json), target)
-            val maskedJson = objectMapper.writeValueAsString(masked)
-            if (maskedJson != json) {
-                jdbc.update(
-                    "UPDATE player_wiki_revision SET content = :content WHERE id = :id",
-                    MapSqlParameterSource("id", id).addValue("content", maskedJson),
-                )
+            "SELECT id, content, section_titles FROM player_wiki_revision WHERE player_id = :playerId AND id >= :id FOR UPDATE",
+            params,
+        ) { rs, _ -> Triple(rs.getLong("id"), rs.getString("content"), rs.getString("section_titles")) }
+            .forEach { (id, json, titles) ->
+                val maskedJson = objectMapper.writeValueAsString(PlayerWikiEditor.mask(parse(json), target))
+                // 이후 리비전의 "바뀐 섹션" 줄에도 반달 섹션 제목이 실린다(그 섹션을 고치거나 지운 팬). 제목 텍스트로 맞춰 가린다.
+                val maskedTitleLine = titles?.split(TITLE_SEPARATOR)
+                    ?.joinToString(TITLE_SEPARATOR) { if (it in maskedTitles) PlayerWikiEditor.MASKED_TEXT else it }
+                if (maskedJson != json || maskedTitleLine != titles) {
+                    jdbc.update(
+                        "UPDATE player_wiki_revision SET content = :content, section_titles = :titles WHERE id = :id",
+                        MapSqlParameterSource("id", id).addValue("content", maskedJson).addValue("titles", maskedTitleLine),
+                    )
+                }
             }
-        }
         jdbc.update("UPDATE player_wiki_revision SET summary = NULL, section_titles = NULL WHERE id = :id", params)
+        // 다른 팬이 반달 문단·섹션을 지워 달라고 올린 삭제 요청의 미리보기에도 원문이 있다.
+        val paragraphIds = target.paragraphs.map { it.first }.ifEmpty { listOf("") }
+        val sectionIds = target.titles.map { it.first }.ifEmpty { listOf("") }
+        jdbc.update(
+            """
+            UPDATE player_wiki_deletion SET preview = :masked
+            WHERE player_id = :playerId AND revision_id >= :id
+              AND (paragraph_id IN (:paragraphIds) OR (paragraph_id IS NULL AND section_id IN (:sectionIds)))
+            """.trimIndent(),
+            params.addValue("masked", PlayerWikiEditor.MASKED_TEXT)
+                .addValue("paragraphIds", paragraphIds).addValue("sectionIds", sectionIds),
+        )
     }
 
     /** 리비전 1건의 직전·직후 본문. 신고 되돌림에 쓴다. */

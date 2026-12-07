@@ -184,7 +184,13 @@ object PlayerWikiEditor {
                 val bp = beforeParagraphs[p.id] ?: return@mapNotNull null // 그 리비전이 추가한 문단
                 p.copy(text = bp.text)
             }
-            val title = if (b != null && section.title == a.title) b.title else section.title
+            val title = when {
+                section.title != a.title -> section.title // 이후 누가 제목을 고쳤다
+                b != null -> b.title
+                // 그 리비전이 만든 섹션인데 다른 팬이 문단을 보태 남는 경우 — 제목은 반달의 것이라 가린다.
+                !section.basic -> MASKED_TEXT
+                else -> section.title
+            }
             // 그 리비전이 만든 섹션이 비었으면 섹션째 걷는다.
             if (b == null && paragraphs.isEmpty() && !section.basic) null
             else section.copy(title = title, paragraphs = paragraphs)

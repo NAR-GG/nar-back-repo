@@ -158,6 +158,19 @@ class PlayerWikiEditorTest {
     }
 
     @Test
+    fun `되돌림 - 반달이 만든 섹션에 다른 팬 문단이 남으면 섹션은 두고 제목만 가린다`() {
+        val vandal = PlayerWikiContent(base.sections + WikiSection("s_bad", "욕설제목", paragraphs = listOf(WikiParagraph("b1", "욕설"))))
+        val current = PlayerWikiContent(vandal.sections.map {
+            if (it.id == "s_bad") it.copy(paragraphs = it.paragraphs + WikiParagraph("g1", "정상 문단")) else it
+        })
+
+        val bad = PlayerWikiEditor.revert(current, base, vandal).sections.last()
+
+        assertThat(bad.title).isEqualTo(PlayerWikiEditor.MASKED_TEXT)
+        assertThat(bad.paragraphs.map { it.text }).containsExactly("정상 문단")
+    }
+
+    @Test
     fun `charDiff 는 공통 앞뒤를 뺀 나머지`() {
         assertThat(PlayerWikiEditor.charDiff("abcXYdef", "abcZdef")).isEqualTo(1 to 2)
         assertThat(PlayerWikiEditor.charDiff("", "abc")).isEqualTo(3 to 0)
