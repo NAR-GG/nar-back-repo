@@ -50,4 +50,17 @@ class PlayerImageLockTest {
 		player.updateProfile("이상혁", "1996-05-07", 30, "MID", "[{\"riotId\":\"new#SYNC\"}]");
 		assertThat(player.getGameAccounts()).contains("new#SYNC");
 	}
+
+	@Test
+	@DisplayName("profile_locked(정보 수정 신청 승인)면 크롤러가 본명·생년월일·나이를 덮어쓰지 않는다")
+	void profileLocked_keepsApprovedProfile() {
+		Player player = Player.builder().name("Doran").build();
+		player.updateProfile("최현준", "2000-07-22", 26, "TOP", null);
+		org.springframework.test.util.ReflectionTestUtils.setField(player, "profileLocked", true);
+
+		player.updateProfile(null, "2000-07-21", 25, "TOP", null);
+
+		assertThat(player.getRealName()).isEqualTo("최현준");
+		assertThat(player.getBirthDate()).isEqualTo("2000-07-22");
+	}
 }

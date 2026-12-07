@@ -34,24 +34,28 @@ public class CommunityReportAlertListener {
 				누적 신고: %d건 (%s)
 				내용: %s
 
-				블라인드 처리 SQL:
-				```sql
-				%s
-				```""".formatted(
+				%s""".formatted(
 				event.targetType(), event.targetId(), event.pendingCount(), reasonSummary,
-				event.preview(), hideSql(event.targetType(), event.targetId()));
+				event.preview(), action(event.targetType(), event.targetId()));
 
 		boolean image = event.targetType() == TargetType.IMAGE;
-		String title = image ? "[커뮤니티] 이미지 신고 — 즉시 확인" : "[커뮤니티] 신고 누적 " + event.pendingCount() + "건";
+		String title = image ? "[커뮤니티] 이미지 신고 — 즉시 확인"
+				: event.targetType().playerPage() ? "[선수 페이지] 신고 — 확정 대기"
+				: "[커뮤니티] 신고 누적 " + event.pendingCount() + "건";
 		notificationService.sendCommunityReportNotification(title, message, image);
 	}
 
-	private static String hideSql(TargetType targetType, long targetId) {
+	private static String action(TargetType targetType, long targetId) {
 		String table = switch (targetType) {
 			case POST -> "community_post";
 			case COMMENT -> "community_comment";
 			case IMAGE -> "community_post_image";
+			// 선수 페이지 대상은 확정(되돌림·숨김 + 작성자 누적)을 백오피스 API 가 한다.
+			case WIKI_REVISION, CHEER_MESSAGE -> null;
 		};
-		return "UPDATE " + table + " SET status = 'HIDDEN' WHERE id = " + targetId + ";";
+		if (table == null) {
+			return "백오피스 처리: POST /api/admin/player-page/reports/" + targetType + "/" + targetId + "/accept (또는 /reject)";
+		}
+		return "블라인드 처리 SQL:\n```sql\nUPDATE " + table + " SET status = 'HIDDEN' WHERE id = " + targetId + ";\n```";
 	}
 }

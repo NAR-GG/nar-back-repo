@@ -68,6 +68,11 @@ public class Player {
 	@Column(name = "game_accounts_locked", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
 	private boolean gameAccountsLocked;
 
+	// true면 프로필 크롤러가 real_name·birth_date·age 를 덮어쓰지 못한다.
+	// 선수 페이지 정보 수정 신청을 승인하면 켜진다 — 운영이 확인한 값이 크롤러 값보다 우선이다.
+	@Column(name = "profile_locked", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+	private boolean profileLocked;
+
 	@Builder
 	public Player(String name, String imageUrl) {
 		this.name = Objects.requireNonNull(name, "Player name must not be null");
@@ -112,9 +117,11 @@ public class Player {
 
 	public void updateProfile(String realName, String birthDate, Integer age,
 			String role, String gameAccounts) {
-		this.realName = realName;
-		this.birthDate = birthDate;
-		this.age = age;
+		if (!profileLocked) {
+			this.realName = realName;
+			this.birthDate = birthDate;
+			this.age = age;
+		}
 		// 크롤러가 Role 필드를 못 읽어도 기존 포지션을 지우지 않는다.
 		// (V66 백필로 채운 role 이 프로필 크롤 성공 + Role 누락 시 NULL 로 되돌아가는 구멍)
 		if (role != null) {
