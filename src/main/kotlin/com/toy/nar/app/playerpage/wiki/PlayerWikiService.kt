@@ -258,12 +258,24 @@ class PlayerWikiService(
             """.trimIndent(),
             MapSqlParameterSource("playerId", playerId).addValue("memberId", memberId)
                 .addValue("version", nextVersion).addValue("kind", kind).addValue("summary", summary)
-                .addValue("titles", touched.joinToString(TITLE_SEPARATOR).take(300).ifEmpty { null })
+                .addValue("titles", titleLine(touched))
                 .addValue("added", added).addValue("removed", removed).addValue("pending", pendingDeletes)
                 .addValue("content", json),
             keyHolder, arrayOf("id"),
         )
         return keyHolder.key!!.toLong()
+    }
+
+    /** 300자 칸에 제목 단위로 담는다 — 글자 단위로 자르면 신고 가림(제목 일치)을 피하는 조각이 남는다. */
+    private fun titleLine(titles: List<String>): String? {
+        val kept = mutableListOf<String>()
+        var length = 0
+        for (t in titles) {
+            val add = t.length + if (kept.isEmpty()) 0 else TITLE_SEPARATOR.length
+            if (length + add > 300) break
+            kept += t; length += add
+        }
+        return kept.joinToString(TITLE_SEPARATOR).ifEmpty { null }
     }
 
     private fun load(playerId: Long, forUpdate: Boolean): CurrentWiki = jdbc.query(
