@@ -594,7 +594,10 @@ class MobileScheduleServiceTest {
 	void getFiltersIncludesSeasonOptions() {
 		when(teamRepository.findAllByCodeIn(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of());
 		LeagueMatchRepository.SeasonOptionRow row = mock(LeagueMatchRepository.SeasonOptionRow.class);
-		when(row.getSeasonYear()).thenReturn(2026);
+		// 현재 시즌 연도로 맞춰 다음 시즌 보강(withUpcomingLckSeason)이 끼지 않게 한다 — 실행 날짜에 묶이지 않도록.
+		LocalDate today = LocalDate.now(ZoneOffset.ofHours(9));
+		int year = today.getMonthValue() == 12 ? today.getYear() + 1 : today.getYear();
+		when(row.getSeasonYear()).thenReturn(year);
 		when(row.getSeasonSplit()).thenReturn("Spring");
 		when(leagueMatchRepository.findSeasonOptions("LCK")).thenReturn(List.of(row));
 
@@ -602,9 +605,9 @@ class MobileScheduleServiceTest {
 
 		assertThat(response.seasons()).singleElement()
 				.satisfies(season -> {
-					assertThat(season.year()).isEqualTo(2026);
+					assertThat(season.year()).isEqualTo(year);
 					assertThat(season.split()).isEqualTo("Spring");
-					assertThat(season.label()).isEqualTo("2026 Spring");
+					assertThat(season.label()).isEqualTo(year + " Spring");
 				});
 	}
 
@@ -1135,5 +1138,23 @@ class MobileScheduleServiceTest {
 				.build();
 		ReflectionTestUtils.setField(team, "id", id);
 		return team;
+	}
+
+	@Test
+	void LCK_새_시즌이_데이터에_없으면_12월부터_다음해_Split1을_앞에_끼운다() {
+		List<MobileScheduleFilterResponse.SeasonOption> data = List.of(
+				new MobileScheduleFilterResponse.SeasonOption(2026, "Split 3", "2026 Split 3"));
+
+		assertThat(MobileScheduleService.withUpcomingLckSeason("LCK", LocalDate.of(2026, 12, 8), data))
+				.extracting(MobileScheduleFilterResponse.SeasonOption::label)
+				.containsExactly("2027 Split 1", "2026 Split 3");
+		// 11월엔 올해 시즌이 있으니 그대로
+		assertThat(MobileScheduleService.withUpcomingLckSeason("LCK", LocalDate.of(2026, 11, 30), data)).isEqualTo(data);
+		// 실제 2027 시즌이 들어오면 더 끼우지 않는다
+		List<MobileScheduleFilterResponse.SeasonOption> arrived = List.of(
+				new MobileScheduleFilterResponse.SeasonOption(2027, "Cup", "2027 Cup"));
+		assertThat(MobileScheduleService.withUpcomingLckSeason("LCK", LocalDate.of(2026, 12, 8), arrived)).isEqualTo(arrived);
+		// LCK 외 리그는 건드리지 않는다
+		assertThat(MobileScheduleService.withUpcomingLckSeason("LEC", LocalDate.of(2026, 12, 8), data)).isEqualTo(data);
 	}
 }

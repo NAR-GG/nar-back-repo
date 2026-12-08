@@ -50,6 +50,24 @@ public class MobilePlayerPageController {
 				Math.min(Math.max(size, 1), 50)));
 	}
 
+	@Operation(summary = "선수 전체 팬 평점",
+			description = "리그·시즌 무관 전체 팬 평점: 평균·분포(5→1)·최신 한줄평 3개·한줄평 수. 평점이 없으면 count 0. "
+					+ "월즈만 보려면 /worlds 의 rating.")
+	@GetMapping("/ratings")
+	public ResponseEntity<PlayerWorldsResponse.Rating> getRatings(@PathVariable Long playerId,
+			@AuthenticationPrincipal Long memberId) {
+		return ResponseEntity.ok(playerPageService.allRating(playerId, memberId));
+	}
+
+	@Operation(summary = "선수 전체 한줄평", description = "리그·시즌 무관 최신순 페이지. size 는 1~50. 차단한 회원의 한줄평은 빠진다.")
+	@GetMapping("/ratings/reviews")
+	public ResponseEntity<PlayerWorldsResponse.ReviewPage> getAllReviews(@PathVariable Long playerId,
+			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+			@AuthenticationPrincipal Long memberId) {
+		return ResponseEntity.ok(playerPageService.allReviews(playerId, memberId, Math.min(Math.max(page, 0), 10_000),
+				Math.min(Math.max(size, 1), 50)));
+	}
+
 	@Operation(summary = "선수 페이지 솔랭 탭", description = "추적 계정, 최근 20판 요약·모스트·판별 기록(응원 수 포함).")
 	@GetMapping("/solo-rank")
 	public ResponseEntity<PlayerSoloRankResponse> getSoloRank(@PathVariable Long playerId) {

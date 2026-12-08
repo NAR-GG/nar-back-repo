@@ -68,7 +68,7 @@ class MobilePlayerPageServiceTest {
 	void 리뷰_상대팀은_세트_진영이_아니라_팀_코드로_고른다() {
 		// T1 이 매치에서 blue 로 등록됐지만 이 세트는 red 진영
 		PlayerPageQueryRepository.ReviewRow row = new PlayerPageQueryRepository.ReviewRow(
-				1L, "g1", 3, 5, "굿", "Red", "m1", "스위스 | T1 vs DK", "T1", "DK", LocalDateTime.now());
+				1L, "g1", 3, 5, "굿", "Red", "m1", "WORLDS", "스위스 | T1 vs DK", "T1", "DK", LocalDateTime.now());
 
 		assertThat(MobilePlayerPageService.opponent(row, "T1")).isEqualTo("DK");
 		assertThat(MobilePlayerPageService.opponent(row, null)).isEqualTo("T1");

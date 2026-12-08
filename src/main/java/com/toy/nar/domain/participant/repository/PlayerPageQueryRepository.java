@@ -44,19 +44,28 @@ public class PlayerPageQueryRepository {
 			+ " WHERE r.internal_player_id = :playerId AND m.league_name = '" + SCHEDULE_WORLDS + "'"
 			+ " AND m.season_year = :year";
 
-	/** 이번 월즈 팬 평점 점수별 개수. 평점이 없으면 빈 맵. */
-	public Map<Integer, Long> worldsRatingDistribution(Long playerId, int year) {
+	/** 리그·시즌 무관 전체. 매치 매핑이 없는 평점(match_id NULL)도 센다. */
+	private static final String ALL_RATINGS = " FROM live_player_rating r LEFT JOIN league_match m ON m.id = r.match_id"
+			+ " WHERE r.internal_player_id = :playerId";
+
+	/** worldsYear 가 null 이면 전체 평점, 아니면 그 해 월즈만. */
+	private static String ratings(Integer worldsYear) {
+		return worldsYear == null ? ALL_RATINGS : WORLDS_RATINGS;
+	}
+
+	/** 팬 평점 점수별 개수(worldsYear null = 전체). 평점이 없으면 빈 맵. */
+	public Map<Integer, Long> ratingDistribution(Long playerId, Integer worldsYear) {
 		Map<Integer, Long> result = new HashMap<>();
-		jdbc.query("SELECT r.rating, COUNT(*) AS cnt" + WORLDS_RATINGS + " GROUP BY r.rating",
-				params(playerId, year), rs -> {
+		jdbc.query("SELECT r.rating, COUNT(*) AS cnt" + ratings(worldsYear) + " GROUP BY r.rating",
+				params(playerId, worldsYear), rs -> {
 					result.put(rs.getInt("rating"), rs.getLong("cnt"));
 				});
 		return result;
 	}
 
 	public record ReviewRow(long id, String liveGameId, int liveParticipantId, int rating, String comment,
-							String teamSide, String matchId, String matchTitle, String blueTeamCode, String redTeamCode,
-							LocalDateTime createdAt) {
+							String teamSide, String matchId, String leagueName, String matchTitle, String blueTeamCode,
+							String redTeamCode, LocalDateTime createdAt) {
 	}
 
 	/** 이번 월즈 한줄평, 최신순. 탭하면 그 세트 평점 상세로 가도록 라이브 게임·참가자 id 를 같이 준다. */
@@ -64,19 +73,21 @@ public class PlayerPageQueryRepository {
 	private static final String WITH_COMMENT = " AND r.comment IS NOT NULL AND r.comment <> ''"
 			+ " AND r.member_id NOT IN (:excluded)";
 
-	private static MapSqlParameterSource reviewParams(Long playerId, int year, List<Long> excluded) {
+	private static MapSqlParameterSource reviewParams(Long playerId, Integer year, List<Long> excluded) {
 		return params(playerId, year).addValue("excluded", excluded.isEmpty() ? List.of(-1L) : excluded);
 	}
 
-	public List<ReviewRow> worldsReviews(Long playerId, int year, List<Long> excluded, long offset, int limit) {
+	/** 한줄평 최신순(worldsYear null = 전체). */
+	public List<ReviewRow> reviews(Long playerId, Integer worldsYear, List<Long> excluded, long offset, int limit) {
 		return jdbc.query("SELECT r.id, r.live_game_id, r.live_participant_id, r.rating, r.comment, r.team_side,"
-						+ " m.id AS match_id, m.match_title, m.blue_team_code, m.red_team_code, r.created_at"
-						+ WORLDS_RATINGS + WITH_COMMENT
+						+ " m.id AS match_id, m.league_name, m.match_title, m.blue_team_code, m.red_team_code, r.created_at"
+						+ ratings(worldsYear) + WITH_COMMENT
 						+ " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset",
-				reviewParams(playerId, year, excluded).addValue("limit", limit).addValue("offset", offset),
+				reviewParams(playerId, worldsYear, excluded).addValue("limit", limit).addValue("offset", offset),
 				(rs, i) -> new ReviewRow(rs.getLong("id"), rs.getString("live_game_id"),
 						rs.getInt("live_participant_id"), rs.getInt("rating"), rs.getString("comment"),
-						rs.getString("team_side"), rs.getString("match_id"), rs.getString("match_title"),
+						rs.getString("team_side"), rs.getString("match_id"), rs.getString("league_name"),
+						rs.getString("match_title"),
 						rs.getString("blue_team_code"), rs.getString("red_team_code"),
 						rs.getTimestamp("created_at").toLocalDateTime()));
 	}
@@ -94,9 +105,9 @@ public class PlayerPageQueryRepository {
 						rs.getString("red_team_code")));
 	}
 
-	public long worldsReviewCount(Long playerId, int year, List<Long> excluded) {
-		return jdbc.queryForObject("SELECT COUNT(*)" + WORLDS_RATINGS + WITH_COMMENT,
-				reviewParams(playerId, year, excluded), Long.class);
+	public long reviewCount(Long playerId, Integer worldsYear, List<Long> excluded) {
+		return jdbc.queryForObject("SELECT COUNT(*)" + ratings(worldsYear) + WITH_COMMENT,
+				reviewParams(playerId, worldsYear, excluded), Long.class);
 	}
 
 	public record GameRating(double average, long count, String matchId, String matchTitle) {
@@ -234,7 +245,7 @@ public class PlayerPageQueryRepository {
 				new MapSqlParameterSource("playerId", playerId), String.class).stream().filter(Objects::nonNull).findFirst();
 	}
 
-	private static MapSqlParameterSource params(Long playerId, int year) {
+	private static MapSqlParameterSource params(Long playerId, Integer year) {
 		return new MapSqlParameterSource().addValue("playerId", playerId).addValue("year", year);
 	}
 }
