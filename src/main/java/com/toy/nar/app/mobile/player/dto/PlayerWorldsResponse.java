@@ -85,6 +85,8 @@ public record PlayerWorldsResponse(
 			String opponentTeamCode,
 			@Schema(example = "스위스 3라운드")
 			String stage,
+			@Schema(description = "리그 코드. 매치 매핑이 없는 평점이면 null", example = "LCK")
+			String leagueName,
 			OffsetDateTime createdAt) {
 	}
 

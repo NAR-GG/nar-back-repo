@@ -94,7 +94,7 @@ public class MobilePlayerPageService {
 		PlayerPageResponse.NextMatch nextMatch = player.teamCode() == null ? null
 				: queryRepository.nextMatch(player.teamCode()).map(match -> nextMatch(match, player.teamCode()))
 						.orElse(null);
-		Map<Integer, Long> distribution = queryRepository.worldsRatingDistribution(playerId, WORLDS_SEASON_YEAR);
+		Map<Integer, Long> distribution = queryRepository.ratingDistribution(playerId, WORLDS_SEASON_YEAR);
 		PlayerPageResponse.Stats stats = new PlayerPageResponse.Stats(
 				queryRepository.subscriberCount(playerId),
 				queryRepository.cheersSince(playerId, CHEER_DAYS),
@@ -296,11 +296,32 @@ public class MobilePlayerPageService {
 
 	/** 한줄평 전체 보기. */
 	public PlayerWorldsResponse.ReviewPage reviews(Long playerId, Long viewerId, int page, int size) {
+		return reviewPage(playerId, viewerId, WORLDS_SEASON_YEAR, page, size);
+	}
+
+	/** 내 선수 페이지 — 리그·시즌 무관 전체 팬 평점. 평점이 하나도 없으면 count 0·빈 분포. */
+	public PlayerWorldsResponse.Rating allRating(Long playerId, Long viewerId) {
+		PlayerSubscriptionResponse player = player(playerId, null);
+		PlayerWorldsResponse.Rating rating = rating(playerId, null, player.teamCode(), swissRounds(player.teamCode()),
+				blocked(viewerId));
+		return rating != null ? rating : new PlayerWorldsResponse.Rating(0, 0,
+				IntStream.iterate(5, r -> r >= 1, r -> r - 1).mapToObj(r -> new PlayerWorldsResponse.Bucket(r, 0, 0)).toList(),
+				List.of(), 0);
+	}
+
+	/** 전체 한줄평 보기. */
+	public PlayerWorldsResponse.ReviewPage allReviews(Long playerId, Long viewerId, int page, int size) {
+		return reviewPage(playerId, viewerId, null, page, size);
+	}
+
+	private PlayerWorldsResponse.ReviewPage reviewPage(Long playerId, Long viewerId, Integer worldsYear, int page,
+			int size) {
 		PlayerSubscriptionResponse player = player(playerId, null);
 		List<Long> blocked = blocked(viewerId);
-		long total = queryRepository.worldsReviewCount(playerId, WORLDS_SEASON_YEAR, blocked);
-		List<PlayerWorldsResponse.Review> reviews = reviews(playerId, player.teamCode(),
-				swissRounds(player.teamCode()), blocked, (long) page * size, size);
+		long total = queryRepository.reviewCount(playerId, worldsYear, blocked);
+		Map<String, Integer> rounds = swissRounds(player.teamCode());
+		List<PlayerWorldsResponse.Review> reviews = reviews(playerId, worldsYear, player.teamCode(), rounds, blocked,
+				(long) page * size, size);
 		return new PlayerWorldsResponse.ReviewPage(reviews, total, (long) (page + 1) * size < total);
 	}
 
@@ -309,12 +330,12 @@ public class MobilePlayerPageService {
 		return viewerId == null ? List.of() : interactionRepository.findBlockedMemberIds(viewerId);
 	}
 
-	private List<PlayerWorldsResponse.Review> reviews(Long playerId, String teamCode, Map<String, Integer> rounds,
-			List<Long> blocked, long offset, int limit) {
-		return queryRepository.worldsReviews(playerId, WORLDS_SEASON_YEAR, blocked, offset, limit).stream()
+	private List<PlayerWorldsResponse.Review> reviews(Long playerId, Integer worldsYear, String teamCode,
+			Map<String, Integer> rounds, List<Long> blocked, long offset, int limit) {
+		return queryRepository.reviews(playerId, worldsYear, blocked, offset, limit).stream()
 				.map(row -> new PlayerWorldsResponse.Review(row.id(), row.liveGameId(), row.liveParticipantId(),
 						row.teamSide(), row.rating(), row.comment(), opponent(row, teamCode),
-						stage(row.matchId(), row.matchTitle(), rounds), offset(row.createdAt())))
+						stage(row.matchId(), row.matchTitle(), rounds), row.leagueName(), offset(row.createdAt())))
 				.toList();
 	}
 
@@ -342,7 +363,13 @@ public class MobilePlayerPageService {
 
 	private PlayerWorldsResponse.Rating worldsRating(Long playerId, String teamCode, Map<String, Integer> rounds,
 			List<Long> blocked) {
-		Map<Integer, Long> distribution = queryRepository.worldsRatingDistribution(playerId, WORLDS_SEASON_YEAR);
+		return rating(playerId, WORLDS_SEASON_YEAR, teamCode, rounds, blocked);
+	}
+
+	/** worldsYear null = 리그·시즌 무관 전체. 평점이 없으면 null. */
+	private PlayerWorldsResponse.Rating rating(Long playerId, Integer worldsYear, String teamCode,
+			Map<String, Integer> rounds, List<Long> blocked) {
+		Map<Integer, Long> distribution = queryRepository.ratingDistribution(playerId, worldsYear);
 		if (distribution.isEmpty()) {
 			return null;
 		}
@@ -354,22 +381,33 @@ public class MobilePlayerPageService {
 				})
 				.toList();
 		return new PlayerWorldsResponse.Rating(average(distribution), count, buckets,
-				reviews(playerId, teamCode, rounds, blocked, 0, REVIEW_PREVIEW),
-				queryRepository.worldsReviewCount(playerId, WORLDS_SEASON_YEAR, blocked));
+				reviews(playerId, worldsYear, teamCode, rounds, blocked, 0, REVIEW_PREVIEW),
+				queryRepository.reviewCount(playerId, worldsYear, blocked));
 	}
 
 	/**
 	 * 리뷰한 세트의 상대 팀. 진영은 세트마다 바뀌는데 league_match 의 blue/red 는 매치 단위로 고정이라
 	 * team_side 로는 못 고른다 — 팀 코드로 맞추고, 코드가 안 맞을 때만 진영으로 짐작한다.
+	 * 팀 코드는 그 경기 당시 팀(피드 이름 접두사 "HLE Zeus" → HLE)을 먼저 쓴다. 지금 소속팀만 보면
+	 * 이적한 선수의 옛 경기에서 옛 팀이 상대로 찍힌다(전체 평점은 리그·시즌을 넘나든다).
 	 */
 	static String opponent(PlayerPageQueryRepository.ReviewRow row, String teamCode) {
-		if (teamCode != null && teamCode.equals(row.blueTeamCode())) {
-			return row.redTeamCode();
-		}
-		if (teamCode != null && teamCode.equals(row.redTeamCode())) {
-			return row.blueTeamCode();
+		for (String team : new String[] {feedTeamCode(row.playerName()), teamCode}) {
+			if (team != null && team.equalsIgnoreCase(row.blueTeamCode())) {
+				return row.redTeamCode();
+			}
+			if (team != null && team.equalsIgnoreCase(row.redTeamCode())) {
+				return row.blueTeamCode();
+			}
 		}
 		return "Blue".equalsIgnoreCase(row.teamSide()) ? row.redTeamCode() : row.blueTeamCode();
+	}
+
+	/** 라이브 피드 선수 이름의 팀 접두사(첫 단어). "T1 Faker" → T1, "G2 Hans Sama" → G2. 공백이 없으면 null. */
+	static String feedTeamCode(String feedName) {
+		String name = feedName == null ? "" : feedName.trim();
+		int space = name.indexOf(' ');
+		return space > 0 ? name.substring(0, space) : null;
 	}
 
 	// ── 솔랭 탭 ──────────────────────────────────────────────────────

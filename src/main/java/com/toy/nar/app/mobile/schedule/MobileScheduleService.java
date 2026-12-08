@@ -109,13 +109,14 @@ public class MobileScheduleService {
 		List<MobileScheduleFilterResponse.TeamOption> teams = findFilterTeams(normalizedLeague).stream()
 				.map(this::toTeamOption)
 				.toList();
-		List<MobileScheduleFilterResponse.SeasonOption> seasons = leagueMatchRepository
+		List<MobileScheduleFilterResponse.SeasonOption> seasons = withUpcomingLckSeason(normalizedLeague,
+				LocalDate.now(DEFAULT_OFFSET), leagueMatchRepository
 				.findSeasonOptions(leagueParam(normalizedLeague)).stream()
 				.map(row -> new MobileScheduleFilterResponse.SeasonOption(
 						row.getSeasonYear(),
 						row.getSeasonSplit(),
 						row.getSeasonYear() + " " + row.getSeasonSplit()))
-				.toList();
+				.toList());
 
 		return new MobileScheduleFilterResponse(APP_DEFAULT_LEAGUE, leagues, teams, seasons);
 	}
@@ -919,6 +920,27 @@ public class MobileScheduleService {
 			throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
 		}
 		return normalized;
+	}
+
+	/**
+	 * 시즌 옵션은 경기 데이터에서 뽑는데, LoL Esports 는 LCK 새 시즌 토너먼트를 개막 직전(1월)에야 올린다.
+	 * 그 사이 앱 시즌 칩에 새해가 없어서, 12월부터 다음 해(1~11월엔 올해) LCK 시즌이 없으면 "Split 1" 을 맨 앞에 끼운다.
+	 * 경기가 들어와 실제 시즌이 잡히면 그 해가 목록에 있으므로 더 끼우지 않는다.
+	 * ponytail: LCK 만. 다른 리그는 스플릿 이름이 제각각(LEC Winter 등)이고 요청도 LCK 뿐이다.
+	 */
+	static List<MobileScheduleFilterResponse.SeasonOption> withUpcomingLckSeason(String normalizedLeague,
+			LocalDate today, List<MobileScheduleFilterResponse.SeasonOption> seasons) {
+		if (!"LCK".equals(normalizedLeague)) {
+			return seasons;
+		}
+		int year = today.getMonthValue() == 12 ? today.getYear() + 1 : today.getYear();
+		if (seasons.stream().anyMatch(season -> season.year() == year)) {
+			return seasons;
+		}
+		List<MobileScheduleFilterResponse.SeasonOption> result = new ArrayList<>();
+		result.add(new MobileScheduleFilterResponse.SeasonOption(year, "Split 1", year + " Split 1"));
+		result.addAll(seasons);
+		return result;
 	}
 
 	/** 리포지토리 필터용 리그 값. 전체(ALL) 선택이면 null 을 반환해 리그 조건을 건다. */
