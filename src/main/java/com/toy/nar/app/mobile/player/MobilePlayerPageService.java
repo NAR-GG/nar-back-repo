@@ -403,10 +403,11 @@ public class MobilePlayerPageService {
 		return "Blue".equalsIgnoreCase(row.teamSide()) ? row.redTeamCode() : row.blueTeamCode();
 	}
 
-	/** 라이브 피드 선수 이름의 팀 접두사. "T1 Faker" → T1. 접두사가 없으면 null. */
-	private static String feedTeamCode(String feedName) {
-		int space = feedName == null ? -1 : feedName.lastIndexOf(' ');
-		return space > 0 ? feedName.substring(0, space).trim() : null;
+	/** 라이브 피드 선수 이름의 팀 접두사(첫 단어). "T1 Faker" → T1, "G2 Hans Sama" → G2. 공백이 없으면 null. */
+	static String feedTeamCode(String feedName) {
+		String name = feedName == null ? "" : feedName.trim();
+		int space = name.indexOf(' ');
+		return space > 0 ? name.substring(0, space) : null;
 	}
 
 	// ── 솔랭 탭 ──────────────────────────────────────────────────────

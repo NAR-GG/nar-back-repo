@@ -84,6 +84,14 @@ class MobilePlayerPageServiceTest {
 	}
 
 	@Test
+	void 피드_팀_접두사는_첫_단어다() {
+		assertThat(MobilePlayerPageService.feedTeamCode("G2 Hans Sama")).isEqualTo("G2");
+		assertThat(MobilePlayerPageService.feedTeamCode("C9 Loki ")).isEqualTo("C9");
+		assertThat(MobilePlayerPageService.feedTeamCode("IGRookie")).isNull();
+		assertThat(MobilePlayerPageService.feedTeamCode(null)).isNull();
+	}
+
+	@Test
 	void 스테이지는_스위스면_팀_기준_라운드를_붙인다() {
 		Map<String, Integer> rounds = Map.of("m3", 3);
 
