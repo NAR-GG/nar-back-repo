@@ -922,7 +922,6 @@ public class MobileScheduleService {
 		return normalized;
 	}
 
-	/** 리포지토리 필터용 리그 값. 전체(ALL) 선택이면 null 을 반환해 리그 조건을 건다. */
 	/**
 	 * 시즌 옵션은 경기 데이터에서 뽑는데, LoL Esports 는 LCK 새 시즌 토너먼트를 개막 직전(1월)에야 올린다.
 	 * 그 사이 앱 시즌 칩에 새해가 없어서, 12월부터 다음 해(1~11월엔 올해) LCK 시즌이 없으면 "Split 1" 을 맨 앞에 끼운다.
@@ -944,6 +943,7 @@ public class MobileScheduleService {
 		return result;
 	}
 
+	/** 리포지토리 필터용 리그 값. 전체(ALL) 선택이면 null 을 반환해 리그 조건을 건다. */
 	private String leagueParam(String normalizedLeague) {
 		return ALL_LEAGUES.equals(normalizedLeague) ? null : normalizedLeague;
 	}

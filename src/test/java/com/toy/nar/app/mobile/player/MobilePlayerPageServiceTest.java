@@ -68,10 +68,19 @@ class MobilePlayerPageServiceTest {
 	void 리뷰_상대팀은_세트_진영이_아니라_팀_코드로_고른다() {
 		// T1 이 매치에서 blue 로 등록됐지만 이 세트는 red 진영
 		PlayerPageQueryRepository.ReviewRow row = new PlayerPageQueryRepository.ReviewRow(
-				1L, "g1", 3, 5, "굿", "Red", "m1", "WORLDS", "스위스 | T1 vs DK", "T1", "DK", LocalDateTime.now());
+				1L, "g1", 3, 5, "굿", "Red", "Zeus", "m1", "WORLDS", "스위스 | T1 vs DK", "T1", "DK", LocalDateTime.now());
 
 		assertThat(MobilePlayerPageService.opponent(row, "T1")).isEqualTo("DK");
 		assertThat(MobilePlayerPageService.opponent(row, null)).isEqualTo("T1");
+	}
+
+	@Test
+	void 이적한_선수의_옛_경기는_피드_이름의_당시_팀으로_상대를_고른다() {
+		// 지금은 HLE 소속, 리뷰는 T1 시절 경기. 이 세트는 blue 진영이라 진영으로 짐작하면 T1(자기 옛 팀)이 상대로 나온다.
+		PlayerPageQueryRepository.ReviewRow row = new PlayerPageQueryRepository.ReviewRow(
+				1L, "g1", 1, 5, "굿", "Blue", "T1 Zeus", "m1", "LCK", "T1 vs GEN", "GEN", "T1", LocalDateTime.now());
+
+		assertThat(MobilePlayerPageService.opponent(row, "HLE")).isEqualTo("GEN");
 	}
 
 	@Test

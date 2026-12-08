@@ -64,8 +64,8 @@ public class PlayerPageQueryRepository {
 	}
 
 	public record ReviewRow(long id, String liveGameId, int liveParticipantId, int rating, String comment,
-							String teamSide, String matchId, String leagueName, String matchTitle, String blueTeamCode,
-							String redTeamCode, LocalDateTime createdAt) {
+							String teamSide, String playerName, String matchId, String leagueName, String matchTitle,
+							String blueTeamCode, String redTeamCode, LocalDateTime createdAt) {
 	}
 
 	/** 이번 월즈 한줄평, 최신순. 탭하면 그 세트 평점 상세로 가도록 라이브 게임·참가자 id 를 같이 준다. */
@@ -80,13 +80,14 @@ public class PlayerPageQueryRepository {
 	/** 한줄평 최신순(worldsYear null = 전체). */
 	public List<ReviewRow> reviews(Long playerId, Integer worldsYear, List<Long> excluded, long offset, int limit) {
 		return jdbc.query("SELECT r.id, r.live_game_id, r.live_participant_id, r.rating, r.comment, r.team_side,"
-						+ " m.id AS match_id, m.league_name, m.match_title, m.blue_team_code, m.red_team_code, r.created_at"
+						+ " r.player_name, m.id AS match_id, m.league_name, m.match_title, m.blue_team_code, m.red_team_code, r.created_at"
 						+ ratings(worldsYear) + WITH_COMMENT
 						+ " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset",
 				reviewParams(playerId, worldsYear, excluded).addValue("limit", limit).addValue("offset", offset),
 				(rs, i) -> new ReviewRow(rs.getLong("id"), rs.getString("live_game_id"),
 						rs.getInt("live_participant_id"), rs.getInt("rating"), rs.getString("comment"),
-						rs.getString("team_side"), rs.getString("match_id"), rs.getString("league_name"),
+						rs.getString("team_side"), rs.getString("player_name"), rs.getString("match_id"),
+						rs.getString("league_name"),
 						rs.getString("match_title"),
 						rs.getString("blue_team_code"), rs.getString("red_team_code"),
 						rs.getTimestamp("created_at").toLocalDateTime()));

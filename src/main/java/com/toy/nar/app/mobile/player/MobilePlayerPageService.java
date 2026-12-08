@@ -302,7 +302,8 @@ public class MobilePlayerPageService {
 	/** 내 선수 페이지 — 리그·시즌 무관 전체 팬 평점. 평점이 하나도 없으면 count 0·빈 분포. */
 	public PlayerWorldsResponse.Rating allRating(Long playerId, Long viewerId) {
 		PlayerSubscriptionResponse player = player(playerId, null);
-		PlayerWorldsResponse.Rating rating = rating(playerId, null, player.teamCode(), Map.of(), blocked(viewerId));
+		PlayerWorldsResponse.Rating rating = rating(playerId, null, player.teamCode(), swissRounds(player.teamCode()),
+				blocked(viewerId));
 		return rating != null ? rating : new PlayerWorldsResponse.Rating(0, 0,
 				IntStream.iterate(5, r -> r >= 1, r -> r - 1).mapToObj(r -> new PlayerWorldsResponse.Bucket(r, 0, 0)).toList(),
 				List.of(), 0);
@@ -318,7 +319,7 @@ public class MobilePlayerPageService {
 		PlayerSubscriptionResponse player = player(playerId, null);
 		List<Long> blocked = blocked(viewerId);
 		long total = queryRepository.reviewCount(playerId, worldsYear, blocked);
-		Map<String, Integer> rounds = worldsYear == null ? Map.of() : swissRounds(player.teamCode());
+		Map<String, Integer> rounds = swissRounds(player.teamCode());
 		List<PlayerWorldsResponse.Review> reviews = reviews(playerId, worldsYear, player.teamCode(), rounds, blocked,
 				(long) page * size, size);
 		return new PlayerWorldsResponse.ReviewPage(reviews, total, (long) (page + 1) * size < total);
@@ -387,15 +388,25 @@ public class MobilePlayerPageService {
 	/**
 	 * 리뷰한 세트의 상대 팀. 진영은 세트마다 바뀌는데 league_match 의 blue/red 는 매치 단위로 고정이라
 	 * team_side 로는 못 고른다 — 팀 코드로 맞추고, 코드가 안 맞을 때만 진영으로 짐작한다.
+	 * 팀 코드는 그 경기 당시 팀(피드 이름 접두사 "HLE Zeus" → HLE)을 먼저 쓴다. 지금 소속팀만 보면
+	 * 이적한 선수의 옛 경기에서 옛 팀이 상대로 찍힌다(전체 평점은 리그·시즌을 넘나든다).
 	 */
 	static String opponent(PlayerPageQueryRepository.ReviewRow row, String teamCode) {
-		if (teamCode != null && teamCode.equals(row.blueTeamCode())) {
-			return row.redTeamCode();
-		}
-		if (teamCode != null && teamCode.equals(row.redTeamCode())) {
-			return row.blueTeamCode();
+		for (String team : new String[] {feedTeamCode(row.playerName()), teamCode}) {
+			if (team != null && team.equalsIgnoreCase(row.blueTeamCode())) {
+				return row.redTeamCode();
+			}
+			if (team != null && team.equalsIgnoreCase(row.redTeamCode())) {
+				return row.blueTeamCode();
+			}
 		}
 		return "Blue".equalsIgnoreCase(row.teamSide()) ? row.redTeamCode() : row.blueTeamCode();
+	}
+
+	/** 라이브 피드 선수 이름의 팀 접두사. "T1 Faker" → T1. 접두사가 없으면 null. */
+	private static String feedTeamCode(String feedName) {
+		int space = feedName == null ? -1 : feedName.lastIndexOf(' ');
+		return space > 0 ? feedName.substring(0, space).trim() : null;
 	}
 
 	// ── 솔랭 탭 ──────────────────────────────────────────────────────

@@ -52,6 +52,7 @@ public class MobilePlayerPageController {
 
 	@Operation(summary = "선수 전체 팬 평점",
 			description = "리그·시즌 무관 전체 팬 평점: 평균·분포(5→1)·최신 한줄평 3개·한줄평 수. 평점이 없으면 count 0. "
+					+ "count·분포는 모든 평점, reviewCount·한줄평은 차단한 회원을 뺀 수(월즈와 같은 기준). "
 					+ "월즈만 보려면 /worlds 의 rating.")
 	@GetMapping("/ratings")
 	public ResponseEntity<PlayerWorldsResponse.Rating> getRatings(@PathVariable Long playerId,
