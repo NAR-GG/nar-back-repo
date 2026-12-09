@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -95,6 +96,7 @@ public class MobileMatchController {
 		// 시작돼도 앱에 5분 늦게 보이므로 30초로 제한한다.
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(Duration.ofSeconds(30)))
+				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(EnglishText)
 				.body(mobileScheduleService.getMatchGames(matchId));
 	}
 }

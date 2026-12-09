@@ -42,9 +42,16 @@ public class ItemMetadataResolver {
 	/** 로케일(ko_KR·en_US)별 한 벌. 영어는 영어 요청이 처음 올 때 적재한다. */
 	private final Map<String, Map<Integer, ItemInfo>> itemsByLocale = new ConcurrentHashMap<>();
 	private final Map<String, Instant> loadedAtByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> triedAtByLocale = new ConcurrentHashMap<>();
 
+	/** 요청 언어(Accept-Language) 이름. */
 	public List<String> resolveItemNames(List<Integer> itemIds) {
-		Map<Integer, ItemInfo> itemsById = ensureLoaded();
+		return resolveItemNames(itemIds, EnglishText.isEnglish());
+	}
+
+	/** 저장·공유되는 값(라이브 상태 집계)은 요청 언어와 무관하게 english=false 로 부른다. */
+	public List<String> resolveItemNames(List<Integer> itemIds, boolean english) {
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(english);
 		List<String> names = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -68,7 +75,7 @@ public class ItemMetadataResolver {
 	 * 하위템 잔재이므로 뒤쪽을 버린다.
 	 */
 	public ItemGroups resolveItemGroups(List<Integer> itemIds) {
-		Map<Integer, ItemInfo> itemsById = ensureLoaded();
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(EnglishText.isEnglish());
 		List<ResolvedItem> resolved = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -131,7 +138,8 @@ public class ItemMetadataResolver {
 	}
 
 	public List<String> resolveItemImageUrls(List<Integer> itemIds) {
-		Map<Integer, ItemInfo> itemsById = ensureLoaded();
+		// 이미지 URL 은 언어와 무관하다. 영어 표를 괜히 적재하지 않게 한국어 표로 본다.
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(false);
 		List<String> imageUrls = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -147,23 +155,33 @@ public class ItemMetadataResolver {
 		return imageUrls;
 	}
 
-	/** 요청 언어의 아이템 표. 영어 요청(Accept-Language: en)이면 en_US, 아니면 설정 로케일(기본 ko_KR). */
-	private Map<Integer, ItemInfo> ensureLoaded() {
-		String locale = EnglishText.isEnglish() ? ENGLISH_LOCALE : itemLocale;
+
+	/**
+	 * 언어별 표. 영어 표를 못 얻었으면 한국어 표로 폴백한다(빈 표면 아이콘 칸까지 비므로).
+	 * 실패한 적재는 1분 뒤에 다시 시도한다 — 실패 중 요청마다 ddragon 을 동기 호출하지 않게.
+	 */
+	private Map<Integer, ItemInfo> ensureLoaded(boolean english) {
+		String locale = english ? ENGLISH_LOCALE : itemLocale;
 		if (!fresh(locale)) {
 			synchronized (this) {
 				if (!fresh(locale)) {
+					triedAtByLocale.put(locale, Instant.now());
 					loadFromDataDragon(locale);
 				}
 			}
 		}
-		return itemsByLocale.getOrDefault(locale, Map.of());
+		Map<Integer, ItemInfo> items = itemsByLocale.get(locale);
+		if (items == null) {
+			return english ? ensureLoaded(false) : Map.of();
+		}
+		return items;
 	}
 
 	private boolean fresh(String locale) {
-		Instant at = loadedAtByLocale.get(locale);
-		return at != null && itemsByLocale.containsKey(locale)
-				&& Duration.between(at, Instant.now()).toMinutes() < refreshMinutes;
+		Instant loaded = loadedAtByLocale.get(locale);
+		Instant tried = triedAtByLocale.get(locale);
+		return (loaded != null && Duration.between(loaded, Instant.now()).toMinutes() < refreshMinutes)
+				|| (tried != null && Duration.between(tried, Instant.now()).toMinutes() < 1);
 	}
 
 	private void loadFromDataDragon(String itemLocale) {

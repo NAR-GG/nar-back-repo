@@ -40,6 +40,9 @@ public class EnglishText extends StdSerializer<String> {
 			Map.entry("토너먼트 스테이지", "Knockouts"),
 			Map.entry("대표 선발전", "Regional Qualifier"),
 			Map.entry("승강전", "Promotion"),
+			Map.entry("정규시즌 통산", "Regular Season"),
+			Map.entry("그룹 스테이지", "Group Stage"),
+			Map.entry("스위스 스테이지", "Swiss Stage"),
 			Map.entry("이기면 8강 진출", "Win to reach Quarterfinals"),
 			Map.entry("이기면 4강 진출", "Win to reach Semifinals"),
 			Map.entry("이기면 결승 진출", "Win to reach Finals"),
@@ -53,6 +56,7 @@ public class EnglishText extends StdSerializer<String> {
 			Map.entry("영어", "English"));
 
 	private static final Pattern WEEK = Pattern.compile("(\\d+)주 차");
+	private static final Pattern HANGUL = Pattern.compile("[가-힣]");
 	private static final Pattern ROUND = Pattern.compile("(.*?)\\s*(\\d+)라운드");
 	/** 굵은 구분자부터 자른다. "LCK 공식 채널 · 한국어" → "LCK Official · Korean". */
 	private static final List<String> SEPARATORS = List.of(" | ", " - ", " · ", " ");
@@ -108,10 +112,12 @@ public class EnglishText extends StdSerializer<String> {
 			return (head.isEmpty() ? "" : of(head) + " ") + "Round " + round.group(2);
 		}
 		// 조각마다 번역해 다시 잇는다. 아무 조각도 사전에 없으면 원문과 같은 문자열이 된다("GEN vs IG").
+		// 한글이 남으면 반만 옮긴 셈("Finals 진출전")이라 원문을 그대로 둔다.
 		for (String sep : SEPARATORS) {
 			int i = ko.indexOf(sep);
 			if (i > 0) {
-				return of(ko.substring(0, i)) + sep + of(ko.substring(i + sep.length()));
+				String joined = of(ko.substring(0, i)) + sep + of(ko.substring(i + sep.length()));
+				return HANGUL.matcher(joined).find() ? ko : joined;
 			}
 		}
 		return ko;
