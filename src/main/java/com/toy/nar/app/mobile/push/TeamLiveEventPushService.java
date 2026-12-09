@@ -127,21 +127,34 @@ public class TeamLiveEventPushService {
 		String matchup = matchup(blueTeamName, redTeamName);
 		// 단판(Bo1)에는 세트 개념이 없다 — KeSPA Cup 그룹 스테이지가 전부 Bo1 이다.
 		String phase = setPhase(resolved.bestOf(), setNumber);
+		String phaseEn = setPhaseEn(resolved.bestOf(), setNumber);
 		String title;
 		String body;
+		String titleEn;
+		String bodyEn;
 		if (TYPE_SET_END.equals(eventType)) {
+			String line = matchScoreLine != null ? matchScoreLine : matchup;
 			title = matchup + " " + phase + " 종료";
-			body = (matchScoreLine != null ? matchScoreLine : matchup) + " · " + phase + " 종료";
+			body = line + " · " + phase + " 종료";
+			titleEn = matchup + " " + phaseEn + " ended";
+			bodyEn = line + " · " + phaseEn + " ended";
 		} else {
 			title = matchup + " " + phase + " 시작";
 			body = matchup + " · " + phase + " 시작";
+			titleEn = matchup + " " + phaseEn + " started";
+			bodyEn = matchup + " · " + phaseEn + " started";
 		}
-		return new MobilePushMessage(title, body, baseData(eventType, matchId, setNumber, resolved));
+		return new MobilePushMessage(title, body, baseData(eventType, matchId, setNumber, resolved), titleEn, bodyEn);
 	}
 
 	/** 단판이면 "경기", 다전제면 "N세트". */
 	private String setPhase(Integer bestOf, int setNumber) {
 		return bestOf != null && bestOf == 1 ? "경기" : setNumber + "세트";
+	}
+
+	/** 영어 기기용 {@link #setPhase}. 단판이면 "Match", 다전제면 "Game N". */
+	private String setPhaseEn(Integer bestOf, int setNumber) {
+		return bestOf != null && bestOf == 1 ? "Match" : "Game " + setNumber;
 	}
 
 	/** 경기 예약 구독자 fan-out. 팀 구독 fanOut 과 동일하게 sendToMember(dedup) 를 태운다. */
@@ -300,13 +313,27 @@ public class TeamLiveEventPushService {
 			String eventSubType,
 			String title,
 			String body) {
+		notifyLiveEvent(matchId, setNumber, eventOrder, actingEsportsTeamId, eventSubType, title, body, null, null);
+	}
+
+	/** {@code titleEn}·{@code bodyEn} 은 영어 기기용 문구. null 이면 영어 기기에도 한국어가 간다. */
+	public void notifyLiveEvent(
+			String matchId,
+			int setNumber,
+			long eventOrder,
+			String actingEsportsTeamId,
+			String eventSubType,
+			String title,
+			String body,
+			String titleEn,
+			String bodyEn) {
 		if (!isReady() || matchId == null || matchId.isBlank()) {
 			return;
 		}
 		// 문구(title/body)는 이벤트 상세(킬러/피해자·양팀 카운트)를 아는 LiveObjectEventRecorder 가 완성한다.
 		// 여기서는 구독 매칭용 발송만 담당한다.
 		MobilePushMessage message = new MobilePushMessage(
-				title, body, liveEventData(matchId, setNumber, eventSubType));
+				title, body, liveEventData(matchId, setNumber, eventSubType), titleEn, bodyEn);
 		// 팀 구독자: acting 팀이 LCK 로 해석될 때만. (비LCK 팀은 팀 구독 대상이 아니다)
 		resolveLckTeam(actingEsportsTeamId).ifPresent(team ->
 				fanOut(TYPE_LIVE_EVENT, eventSubType, matchId, setNumber, eventOrder, team.getId(), message));
@@ -533,7 +560,9 @@ public class TeamLiveEventPushService {
 					MemberNotificationType.valueOf(eventType),
 					message.title(),
 					message.body(),
-					message.data());
+					message.data(),
+					message.titleEn(),
+					message.bodyEn());
 		} catch (Exception e) {
 			log.warn("Failed to record team event notification feed eventType={} members={}",
 					eventType, memberIds.size(), e);
@@ -582,7 +611,9 @@ public class TeamLiveEventPushService {
 					MemberNotificationType.valueOf(eventType),
 					message.title(),
 					message.body(),
-					message.data());
+					message.data(),
+					message.titleEn(),
+					message.bodyEn());
 		} catch (Exception e) {
 			log.warn("Failed to record team event notification feed memberId={} eventType={}",
 					memberId, eventType, e);
@@ -600,19 +631,26 @@ public class TeamLiveEventPushService {
 			ResolvedMatchScore resolved) {
 		String matchup = matchup(blueTeamName, redTeamName);
 		String phase = setPhase(resolved.bestOf(), setNumber);
+		String phaseEn = setPhaseEn(resolved.bestOf(), setNumber);
+		boolean single = resolved.bestOf() != null && resolved.bestOf() == 1;
 		String title;
 		String body;
+		String titleEn;
+		String bodyEn;
 		if (TYPE_SET_END.equals(eventType)) {
-			title = teamName + " " + phase + " 종료";
 			// 매치 스코어를 알면 "T1 1 vs 2 HLE" 로 경기 흐름을 보여준다.
-			body = matchScoreLine != null
-					? matchScoreLine + " · " + phase + " 종료"
-					: matchup + " · " + phase + " 종료";
+			String line = matchScoreLine != null ? matchScoreLine : matchup;
+			title = teamName + " " + phase + " 종료";
+			body = line + " · " + phase + " 종료";
+			titleEn = teamName + " " + phaseEn + " ended";
+			bodyEn = line + " · " + phaseEn + " ended";
 		} else {
-			title = teamName + " " + (resolved.bestOf() != null && resolved.bestOf() == 1 ? "경기" : "세트") + " 시작";
+			title = teamName + " " + (single ? "경기" : "세트") + " 시작";
 			body = matchup + " · " + phase + " 시작";
+			titleEn = teamName + " " + (single ? "match" : "game") + " started";
+			bodyEn = matchup + " · " + phaseEn + " started";
 		}
-		return new MobilePushMessage(title, body, baseData(eventType, matchId, setNumber, resolved));
+		return new MobilePushMessage(title, body, baseData(eventType, matchId, setNumber, resolved), titleEn, bodyEn);
 	}
 
 	/** 모바일 계약: data.type / data.matchId / data.setNumber 는 모두 String. */

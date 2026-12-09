@@ -21,10 +21,22 @@ public interface MemberNotificationRepositoryCustom {
 	 * @param data JSON 컬럼에 그대로 보존할 푸시 payload. null 이면 컬럼도 null.
 	 * @return 적재한 행 수
 	 */
+	default int insertAll(
+			Collection<Long> memberIds,
+			MemberNotificationType type,
+			String title,
+			String body,
+			Map<String, String> data) {
+		return insertAll(memberIds, type, title, body, data, null, null);
+	}
+
+	/** {@code titleEn}·{@code bodyEn} 은 영어 앱이 볼 문구. null 이면 한국어 문구를 보여 준다. */
 	int insertAll(
 			Collection<Long> memberIds,
 			MemberNotificationType type,
 			String title,
 			String body,
-			Map<String, String> data);
+			Map<String, String> data,
+			String titleEn,
+			String bodyEn);
 }

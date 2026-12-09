@@ -61,7 +61,8 @@ public class CommunityLikeNotifier {
 					"postId", String.valueOf(event.postId()));
 
 			notificationService.record(target, MemberNotificationType.COMMUNITY_LIKE,
-					event.actorNickname() + "님이 내 글을 좋아해요", event.postTitle(), data);
+					event.actorNickname() + "님이 내 글을 좋아해요", event.postTitle(), data,
+					event.actorNickname() + " liked your post", null);
 
 			if (!pushGateway.isAvailable()) {
 				return;
@@ -74,7 +75,7 @@ public class CommunityLikeNotifier {
 			}
 			quietAwarePushSender.send(Map.of(target, tokens),
 					new MobilePushMessage(event.actorNickname() + "님이 좋아요를 눌렀습니다",
-							event.postTitle(), data));
+							event.postTitle(), data, event.actorNickname() + " liked your post", null));
 		} catch (Exception e) {
 			log.warn("[community] 좋아요 알림 발송 실패 postId={}", event.postId(), e);
 		}

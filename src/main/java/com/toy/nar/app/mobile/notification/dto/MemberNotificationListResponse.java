@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.notification.dto;
 
+import com.toy.nar.common.i18n.EnglishText;
 import com.toy.nar.domain.member.entity.MemberNotification;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -30,12 +31,14 @@ public record MemberNotificationListResponse(
 			boolean read,
 			LocalDateTime createdAt) {
 
+		/** 영어 요청(Accept-Language: en)이면 영어 문구가 있는 알림은 영어로. */
 		public static Item from(MemberNotification n) {
+			boolean en = EnglishText.isEnglish() && n.getTitleEn() != null;
 			return new Item(
 					n.getId(),
 					n.getType(),
-					n.getTitle(),
-					n.getBody(),
+					en ? n.getTitleEn() : n.getTitle(),
+					en && n.getBodyEn() != null ? n.getBodyEn() : n.getBody(),
 					n.getData(),
 					n.isRead(),
 					n.getCreatedAt());

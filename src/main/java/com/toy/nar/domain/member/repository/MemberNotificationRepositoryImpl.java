@@ -32,7 +32,9 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 			MemberNotificationType type,
 			String title,
 			String body,
-			Map<String, String> data) {
+			Map<String, String> data,
+			String titleEn,
+			String bodyEn) {
 		if (memberIds == null || memberIds.isEmpty() || type == null || title == null) {
 			return 0;
 		}
@@ -52,7 +54,7 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 			// created_at 은 DB NOW() 가 아니라 애플리케이션 시각을 쓴다 — 기존 엔티티 경로
 			// (LocalDateTime.now())와 같은 시간대여야 피드 정렬이 섞이지 않는다. DB 서버는 UTC 다.
 			String values = chunk.stream()
-					.map(id -> "(?, ?, ?, ?, ?, NULL, ?)")
+					.map(id -> "(?, ?, ?, ?, ?, NULL, ?, ?, ?)")
 					.collect(Collectors.joining(", "));
 			List<Object> params = new ArrayList<>();
 			java.time.LocalDateTime now = java.time.LocalDateTime.now();
@@ -63,10 +65,12 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 				params.add(body);
 				params.add(dataJson);
 				params.add(now);
+				params.add(titleEn);
+				params.add(bodyEn);
 			}
 			inserted += jdbcTemplate.update(
 					"INSERT INTO member_notification"
-							+ " (member_id, type, title, body, data, read_at, created_at) VALUES "
+							+ " (member_id, type, title, body, data, read_at, created_at, title_en, body_en) VALUES "
 							+ values,
 					params.toArray());
 		}

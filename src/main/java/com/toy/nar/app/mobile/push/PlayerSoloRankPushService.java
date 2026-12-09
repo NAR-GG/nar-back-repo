@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.ChampionNames;
 import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.common.util.KoreanParticle;
 import com.toy.nar.domain.member.entity.MemberDevice;
@@ -39,6 +40,7 @@ public class PlayerSoloRankPushService {
 	private final MemberNotificationService notificationService;
 	private final QuietAwarePushSender quietAwarePushSender;
 	private final PlayerSoloRankCheerRepository cheerRepository;
+	private final ChampionNames championNames;
 
 	public void notifySubscribers(
 			Player player,
@@ -56,7 +58,9 @@ public class PlayerSoloRankPushService {
 				player.getName() + " 선수가 솔랭을 시작했어요",
 				normalizedChampion + KoreanParticle.ro(normalizedChampion) + " "
 						+ normalizeQueue(queueDisplayName) + " 플레이 중 · 응원을 보내 주세요!",
-				Map.of("eventType", EVENT_START));
+				Map.of("eventType", EVENT_START),
+				player.getName() + " started a ranked game",
+				"Playing " + championEn(championName) + " · Send a cheer!");
 		dispatch(player, gameId, EVENT_START, message);
 	}
 
@@ -98,11 +102,14 @@ public class PlayerSoloRankPushService {
 		if (cheerTotal > 0) {
 			endData.put("cheerTotal", String.valueOf(cheerTotal));
 		}
+		String resultEn = resultLineEn(championEn(championName), win, kda, gameDurationSeconds);
 		MobilePushMessage message = buildMessage(
 				player, gameId, championName, championImageUrl, "솔로 랭크", opggUrl,
 				player.getName() + " 선수가 솔랭을 끝냈어요",
 				cheerTotal > 0 ? resultLine + " · 응원 " + String.format("%,d", cheerTotal) + "개" : resultLine,
-				endData);
+				endData,
+				player.getName() + " finished a ranked game",
+				cheerTotal > 0 ? resultEn + " · " + String.format("%,d", cheerTotal) + (cheerTotal == 1 ? " cheer" : " cheers") : resultEn);
 		dispatch(player, gameId, EVENT_END, message);
 	}
 
@@ -312,7 +319,9 @@ public class PlayerSoloRankPushService {
 					MemberNotificationType.PLAYER_SOLO_RANK_STARTED,
 					message.title(),
 					message.body(),
-					message.data());
+					message.data(),
+					message.titleEn(),
+					message.bodyEn());
 		} catch (Exception e) {
 			log.warn("Failed to record solo rank notification feed members={}", memberIds.size(), e);
 		}
@@ -327,7 +336,9 @@ public class PlayerSoloRankPushService {
 			String opggUrl,
 			String title,
 			String body,
-			Map<String, String> extra) {
+			Map<String, String> extra,
+			String titleEn,
+			String bodyEn) {
 		Map<String, String> data = new LinkedHashMap<>();
 		data.put("type", PUSH_TYPE);
 		// data.type 은 앱의 딥링크 라우팅 키라 시작/종료가 같은 값을 써야 한다.
@@ -345,7 +356,29 @@ public class PlayerSoloRankPushService {
 		if (opggUrl != null && !opggUrl.isBlank()) {
 			data.put("opggUrl", opggUrl);
 		}
-		return new MobilePushMessage(title, body, Map.copyOf(data));
+		return new MobilePushMessage(title, body, Map.copyOf(data), titleEn, bodyEn);
+	}
+
+	/** 영어 기기용 챔피언명. 표에 없으면(미적재·이미 영어) 받은 이름 그대로. */
+	private String championEn(String championName) {
+		if (championName == null || championName.isBlank()) {
+			return "a champion";
+		}
+		String en = championNames == null ? null : championNames.english(championName);
+		return en != null ? en : championName;
+	}
+
+	/** {@link com.toy.nar.app.riot.SoloRankMatchResultFormatter#resultLine} 의 영어판. 예: "Ahri Win · 4/2/8 · 28m". */
+	static String resultLineEn(String championEn, Boolean win, String kda, Integer gameDurationSeconds) {
+		StringBuilder line = new StringBuilder(championEn);
+		line.append(win == null ? " game ended" : win ? " Win" : " Loss");
+		if (kda != null && !kda.isBlank()) {
+			line.append(" · ").append(kda);
+		}
+		if (gameDurationSeconds != null && gameDurationSeconds >= 60) {
+			line.append(" · ").append(gameDurationSeconds / 60).append("m");
+		}
+		return line.toString();
 	}
 
 	private String normalizeChampionName(String championName) {

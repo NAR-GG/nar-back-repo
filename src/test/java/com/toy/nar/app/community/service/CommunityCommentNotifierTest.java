@@ -44,13 +44,13 @@ class CommunityCommentNotifierTest {
 		notifier.onCommentCreated(event(2L, null, 7L));
 
 		verify(notifications).record(eq(2L), eq(MemberNotificationType.COMMUNITY_COMMENT),
-				any(), any(), any());
+				any(), any(), any(), any(), any());
 	}
 
 	@Test
 	void 자기_글에_단_댓글은_알림이_없다() {
 		notifier.onCommentCreated(event(7L, null, 7L));
-		verify(notifications, never()).record(any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -61,9 +61,9 @@ class CommunityCommentNotifierTest {
 		notifier.onCommentCreated(event(2L, 2L, 7L));
 
 		verify(notifications).record(eq(2L), eq(MemberNotificationType.COMMUNITY_REPLY),
-				any(), any(), any());
+				any(), any(), any(), any(), any());
 		verify(notifications, never()).record(any(), eq(MemberNotificationType.COMMUNITY_COMMENT),
-				any(), any(), any());
+				any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -73,7 +73,7 @@ class CommunityCommentNotifierTest {
 
 		notifier.onCommentCreated(event(2L, null, 7L));
 
-		verify(notifications, never()).record(any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -82,6 +82,6 @@ class CommunityCommentNotifierTest {
 
 		notifier.onCommentCreated(event(2L, null, 7L));
 
-		verify(notifications, never()).record(any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
 	}
 }
