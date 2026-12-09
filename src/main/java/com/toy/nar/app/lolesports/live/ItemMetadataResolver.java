@@ -1,6 +1,7 @@
 package com.toy.nar.app.lolesports.live;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.toy.nar.common.i18n.EnglishText;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
@@ -26,6 +28,7 @@ public class ItemMetadataResolver {
 	private static final String TAG_BOOTS = "Boots";
 	/** 퀘스트 없이 채울 수 있는 코어 칸 수. 7번째는 퀘스트 칸으로 뺀다. */
 	private static final int CORE_SLOTS = 6;
+	private static final String ENGLISH_LOCALE = "en_US";
 
 	private final WebClient webClient;
 
@@ -35,12 +38,20 @@ public class ItemMetadataResolver {
 	@Value("${lolesports.live.item-refresh-minutes:360}")
 	private long refreshMinutes;
 
-	private volatile Instant loadedAt = Instant.EPOCH;
 	private volatile String dataDragonVersion = null;
-	private volatile Map<Integer, ItemInfo> itemsById = new HashMap<>();
+	/** 로케일(ko_KR·en_US)별 한 벌. 영어는 영어 요청이 처음 올 때 적재한다. */
+	private final Map<String, Map<Integer, ItemInfo>> itemsByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> loadedAtByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> triedAtByLocale = new ConcurrentHashMap<>();
 
+	/** 요청 언어(Accept-Language) 이름. */
 	public List<String> resolveItemNames(List<Integer> itemIds) {
-		ensureLoaded();
+		return resolveItemNames(itemIds, EnglishText.isEnglish());
+	}
+
+	/** 저장·공유되는 값(라이브 상태 집계)은 요청 언어와 무관하게 english=false 로 부른다. */
+	public List<String> resolveItemNames(List<Integer> itemIds, boolean english) {
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(english);
 		List<String> names = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -64,7 +75,7 @@ public class ItemMetadataResolver {
 	 * 하위템 잔재이므로 뒤쪽을 버린다.
 	 */
 	public ItemGroups resolveItemGroups(List<Integer> itemIds) {
-		ensureLoaded();
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(EnglishText.isEnglish());
 		List<ResolvedItem> resolved = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -127,7 +138,8 @@ public class ItemMetadataResolver {
 	}
 
 	public List<String> resolveItemImageUrls(List<Integer> itemIds) {
-		ensureLoaded();
+		// 이미지 URL 은 언어와 무관하다. 영어 표를 괜히 적재하지 않게 한국어 표로 본다.
+		Map<Integer, ItemInfo> itemsById = ensureLoaded(false);
 		List<String> imageUrls = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -143,20 +155,36 @@ public class ItemMetadataResolver {
 		return imageUrls;
 	}
 
-	private void ensureLoaded() {
-		Instant now = Instant.now();
-		if (!itemsById.isEmpty() && Duration.between(loadedAt, now).toMinutes() < refreshMinutes) {
-			return;
-		}
-		synchronized (this) {
-			if (!itemsById.isEmpty() && Duration.between(loadedAt, Instant.now()).toMinutes() < refreshMinutes) {
-				return;
+
+	/**
+	 * 언어별 표. 영어 표를 못 얻었으면 한국어 표로 폴백한다(빈 표면 아이콘 칸까지 비므로).
+	 * 실패한 적재는 1분 뒤에 다시 시도한다 — 실패 중 요청마다 ddragon 을 동기 호출하지 않게.
+	 */
+	private Map<Integer, ItemInfo> ensureLoaded(boolean english) {
+		String locale = english ? ENGLISH_LOCALE : itemLocale;
+		if (!fresh(locale)) {
+			synchronized (this) {
+				if (!fresh(locale)) {
+					triedAtByLocale.put(locale, Instant.now());
+					loadFromDataDragon(locale);
+				}
 			}
-			loadFromDataDragon();
 		}
+		Map<Integer, ItemInfo> items = itemsByLocale.get(locale);
+		if (items == null) {
+			return english ? ensureLoaded(false) : Map.of();
+		}
+		return items;
 	}
 
-	private void loadFromDataDragon() {
+	private boolean fresh(String locale) {
+		Instant loaded = loadedAtByLocale.get(locale);
+		Instant tried = triedAtByLocale.get(locale);
+		return (loaded != null && Duration.between(loaded, Instant.now()).toMinutes() < refreshMinutes)
+				|| (tried != null && Duration.between(tried, Instant.now()).toMinutes() < 1);
+	}
+
+	private void loadFromDataDragon(String itemLocale) {
 		try {
 			JsonNode versions = webClient.get()
 					.uri("https://ddragon.leagueoflegends.com/api/versions.json")
@@ -208,11 +236,11 @@ public class ItemMetadataResolver {
 				}
 			});
 
-			this.itemsById = newItemsById;
+			this.itemsByLocale.put(itemLocale, newItemsById);
 			this.dataDragonVersion = latestVersion;
-			this.loadedAt = Instant.now();
-			log.info("Loaded item metadata from Data Dragon: version={}, itemCount={}",
-					latestVersion, newItemsById.size());
+			this.loadedAtByLocale.put(itemLocale, Instant.now());
+			log.info("Loaded item metadata from Data Dragon: version={}, locale={}, itemCount={}",
+					latestVersion, itemLocale, newItemsById.size());
 		} catch (Exception e) {
 			log.warn("Failed to refresh item metadata: {}", e.getMessage());
 		}

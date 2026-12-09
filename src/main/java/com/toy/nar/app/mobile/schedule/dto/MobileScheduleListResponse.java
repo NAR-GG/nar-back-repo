@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.schedule.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
@@ -17,7 +19,7 @@ public record MobileScheduleListResponse(
 			@Schema(description = "경기 시작 시각 HH:mm(utcOffset 기준, 기본 KST)", example = "17:00")
 			String scheduledTime,
 			String matchStatus,
-			String matchTitle,
+			@JsonSerialize(using = EnglishText.class) String matchTitle,
 			String leagueName,
 			MobileTeamResult blueTeam,
 			MobileTeamResult redTeam,
@@ -36,9 +38,9 @@ public record MobileScheduleListResponse(
 			@Schema(description = "플랫폼 식별자", example = "chzzk")
 			String provider,
 			@Schema(description = "표시 이름", example = "치지직")
-			String label,
+			@JsonSerialize(using = EnglishText.class) String label,
 			@Schema(description = "부가 설명", example = "LCK 공식 채널 · 한국어")
-			String description,
+			@JsonSerialize(using = EnglishText.class) String description,
 			@Schema(description = "중계 URL", example = "https://chzzk.naver.com/9381e7d6816e6d915a44a13c0195b202")
 			String url) {
 	}

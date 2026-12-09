@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.player.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.OffsetDateTime;
@@ -27,7 +29,7 @@ public record PlayerPageResponse(
 		Stats stats) {
 
 	public record Live(
-			String championName,
+			@JsonSerialize(using = EnglishText.class) String championName,
 			String championImageUrl,
 			@Schema(example = "2026-10-25T21:03:12+09:00")
 			OffsetDateTime startedAt,
@@ -38,7 +40,7 @@ public record PlayerPageResponse(
 	}
 
 	public record LastGame(
-			String championName,
+			@JsonSerialize(using = EnglishText.class) String championName,
 			String championImageUrl,
 			Boolean win,
 			Integer kills,
@@ -52,13 +54,13 @@ public record PlayerPageResponse(
 			String matchId,
 			String leagueName,
 			@Schema(description = "표시용 스테이지", example = "스위스 4라운드")
-			String stage,
+			@JsonSerialize(using = EnglishText.class) String stage,
 			OffsetDateTime scheduledAt,
 			Integer bestOf,
 			MatchTeam team,
 			MatchTeam opponent,
 			@Schema(description = "이 경기의 의미. 없으면 null", example = "이기면 8강 진출")
-			String stakeLabel) {
+			@JsonSerialize(using = EnglishText.class) String stakeLabel) {
 	}
 
 	public record MatchTeam(

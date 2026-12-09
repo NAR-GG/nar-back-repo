@@ -2,6 +2,7 @@ package com.toy.nar.app.lolesports.live;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.toy.nar.common.i18n.EnglishText;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +16,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 룬 id → 이름·아이콘·설명·트리 소속. 피드 {@code perkMetadata} 는 id 숫자만 주므로 메타는 전부 여기서 붙인다.
@@ -47,6 +49,14 @@ public class RuneMetadataResolver {
 			Map.entry(5003, new Shard("마법 저항력", SHARD_ICON_BASE + "statmodsmagicresicon.png", null)),
 			Map.entry(5012, new Shard("저항 증가", SHARD_ICON_BASE + "statmodsadaptiveforcescalingicon.png", null)));
 
+	/** 파편 영어명(롤 클라이언트 en_US 표기). 파편은 ddragon 에 없어 직접 둔다. */
+	private static final Map<Integer, String> SHARD_NAMES_EN = Map.of(
+			5008, "Adaptive Force", 5005, "Attack Speed", 5007, "Ability Haste", 5010, "Move Speed",
+			5001, "Health", 5011, "Health Scaling", 5013, "Tenacity and Slow Resist", 5002, "Armor",
+			5003, "Magic Resist", 5012, "Resist Scaling");
+
+	private static final String ENGLISH_LOCALE = "en_US";
+
 	private final WebClient webClient;
 	private final ObjectMapper objectMapper;
 
@@ -56,19 +66,30 @@ public class RuneMetadataResolver {
 	@Value("${lolesports.live.rune-refresh-minutes:360}")
 	private long refreshMinutes;
 
-	private volatile Instant loadedAt = Instant.EPOCH;
-	private volatile Catalog catalog = Catalog.empty();
+	/** 로케일(ko_KR·en_US)별 한 벌. 영어는 영어 요청이 처음 올 때 적재한다. */
+	private final Map<String, Catalog> catalogByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> loadedAtByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> triedAtByLocale = new ConcurrentHashMap<>();
 
+	/** 요청 언어(Accept-Language) 이름. */
 	public String resolveStyleName(Integer styleId) {
+		return resolveStyleName(styleId, EnglishText.isEnglish());
+	}
+
+	/** 저장·공유되는 값(라이브 상태 집계)은 요청 언어와 무관하게 english=false 로 부른다. */
+	public String resolveStyleName(Integer styleId, boolean english) {
 		if (styleId == null) {
 			return null;
 		}
-		ensureLoaded();
-		return catalog.styleName(styleId);
+		return ensureLoaded(english).styleName(styleId);
 	}
 
 	public List<String> resolveRuneNames(List<Integer> runeIds) {
-		ensureLoaded();
+		return resolveRuneNames(runeIds, EnglishText.isEnglish());
+	}
+
+	public List<String> resolveRuneNames(List<Integer> runeIds, boolean english) {
+		Catalog catalog = ensureLoaded(english);
 		List<String> names = new ArrayList<>();
 		for (Integer runeId : runeIds) {
 			if (runeId != null) {
@@ -99,7 +120,7 @@ public class RuneMetadataResolver {
 		if (perksJson == null || perksJson.isBlank() || "{}".equals(perksJson)) {
 			return null;
 		}
-		ensureLoaded();
+		Catalog catalog = ensureLoaded(EnglishText.isEnglish());
 		try {
 			JsonNode node = objectMapper.readTree(perksJson);
 			Integer primaryStyleId = node.path("styleId").isNumber() ? node.path("styleId").asInt() : null;
@@ -124,8 +145,8 @@ public class RuneMetadataResolver {
 
 		for (Integer id : perks) {
 			if (id >= 5000 && id < 6000) {
-				Shard shard = STAT_SHARDS.get(id);
-				shards.add(shard != null ? shard : new Shard("파편-" + id, null, null));
+				Shard shard = catalog.shard(id);
+				shards.add(shard != null ? shard : new Shard((catalog.english() ? "Shard-" : "파편-") + id, null, null));
 				continue;
 			}
 			Integer styleId = catalog.runeStyleById.get(id);
@@ -169,20 +190,36 @@ public class RuneMetadataResolver {
 		return text.isEmpty() ? null : text;
 	}
 
-	private void ensureLoaded() {
-		Instant now = Instant.now();
-		if (!catalog.isEmpty() && Duration.between(loadedAt, now).toMinutes() < refreshMinutes) {
-			return;
-		}
-		synchronized (this) {
-			if (!catalog.isEmpty() && Duration.between(loadedAt, Instant.now()).toMinutes() < refreshMinutes) {
-				return;
+
+	/**
+	 * 언어별 표. 영어 표를 못 얻었으면 한국어 표로 폴백한다(빈 표면 아이콘 칸까지 비므로).
+	 * 실패한 적재는 1분 뒤에 다시 시도한다 — 실패 중 요청마다 ddragon 을 동기 호출하지 않게.
+	 */
+	private Catalog ensureLoaded(boolean english) {
+		String locale = english ? ENGLISH_LOCALE : runeLocale;
+		if (!fresh(locale)) {
+			synchronized (this) {
+				if (!fresh(locale)) {
+					triedAtByLocale.put(locale, Instant.now());
+					loadFromDataDragon(locale);
+				}
 			}
-			loadFromDataDragon();
 		}
+		Catalog catalog = catalogByLocale.get(locale);
+		if (catalog == null) {
+			return english ? ensureLoaded(false) : Catalog.empty();
+		}
+		return catalog;
 	}
 
-	private void loadFromDataDragon() {
+	private boolean fresh(String locale) {
+		Instant loaded = loadedAtByLocale.get(locale);
+		Instant tried = triedAtByLocale.get(locale);
+		return (loaded != null && Duration.between(loaded, Instant.now()).toMinutes() < refreshMinutes)
+				|| (tried != null && Duration.between(tried, Instant.now()).toMinutes() < 1);
+	}
+
+	private void loadFromDataDragon(String runeLocale) {
 		try {
 			JsonNode versions = webClient.get()
 					.uri("https://ddragon.leagueoflegends.com/api/versions.json")
@@ -208,7 +245,7 @@ public class RuneMetadataResolver {
 				return;
 			}
 
-			Catalog loaded = Catalog.empty();
+			Catalog loaded = Catalog.empty(ENGLISH_LOCALE.equals(runeLocale));
 			for (JsonNode style : runeTrees) {
 				int styleId = style.path("id").asInt(-1);
 				if (styleId <= 0) {
@@ -246,10 +283,10 @@ public class RuneMetadataResolver {
 				}
 			}
 
-			this.catalog = loaded;
-			this.loadedAt = Instant.now();
-			log.info("Loaded rune metadata from Data Dragon: version={}, runeCount={}, styleCount={}",
-					latestVersion, loaded.runeNamesById.size(), loaded.styleNamesById.size());
+			this.catalogByLocale.put(runeLocale, loaded);
+			this.loadedAtByLocale.put(runeLocale, Instant.now());
+			log.info("Loaded rune metadata from Data Dragon: version={}, locale={}, runeCount={}, styleCount={}",
+					latestVersion, runeLocale, loaded.runeNamesById.size(), loaded.styleNamesById.size());
 		} catch (Exception e) {
 			log.warn("Failed to refresh rune metadata: {}", e.getMessage());
 		}
@@ -263,11 +300,25 @@ public class RuneMetadataResolver {
 			Map<Integer, String> runeIconsById,
 			Map<Integer, String> runeDescriptionsById,
 			Map<Integer, Integer> runeStyleById,
-			Map<Integer, Integer> runeSlotById) {
+			Map<Integer, Integer> runeSlotById,
+			boolean english) {
 
 		static Catalog empty() {
+			return empty(false);
+		}
+
+		static Catalog empty(boolean english) {
 			return new Catalog(new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(),
-					new HashMap<>(), new HashMap<>(), new HashMap<>());
+					new HashMap<>(), new HashMap<>(), new HashMap<>(), english);
+		}
+
+		/** 이 언어의 파편. 모르는 id 면 null. */
+		Shard shard(int id) {
+			Shard shard = STAT_SHARDS.get(id);
+			if (shard == null || !english) {
+				return shard;
+			}
+			return new Shard(SHARD_NAMES_EN.getOrDefault(id, shard.name()), shard.iconUrl(), shard.label());
 		}
 
 		boolean isEmpty() {
@@ -282,7 +333,7 @@ public class RuneMetadataResolver {
 		}
 
 		String runeName(int runeId) {
-			Shard shard = STAT_SHARDS.get(runeId);
+			Shard shard = shard(runeId);
 			if (shard != null) {
 				return shard.label() == null ? shard.name() : shard.name() + " " + shard.label();
 			}

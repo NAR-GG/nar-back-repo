@@ -1,5 +1,7 @@
 package com.toy.nar.app.standings.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -22,7 +24,7 @@ public record StandingsResponse(
 		String reason,
 
 		/** 화면에 쓸 집계 범위 라벨. 네이버 bracketName 은 통산 표에도 "정규시즌 1-2R"이 붙어 와서 쓰지 않는다. */
-		String scopeLabel,
+		@JsonSerialize(using = EnglishText.class) String scopeLabel,
 
 		/** 정규 일정이 모두 끝났는지. true 면 순위가 더 안 바뀌고 앱은 "정규 종료" 배지를 띄운다. */
 		boolean regularFinished,
@@ -56,7 +58,7 @@ public record StandingsResponse(
 		Bracket bracket) {
 
 	@Builder
-	public record Group(String name, List<Row> rows) {
+	public record Group(@JsonSerialize(using = EnglishText.class) String name, List<Row> rows) {
 	}
 
 	/**
@@ -104,7 +106,7 @@ public record StandingsResponse(
 	}
 
 	@Builder
-	public record Round(String name, List<BracketMatch> matches) {
+	public record Round(@JsonSerialize(using = EnglishText.class) String name, List<BracketMatch> matches) {
 	}
 
 	/** {@code status}: done / live / upcoming. 팀이 미정이면 teamCode 가 null. */

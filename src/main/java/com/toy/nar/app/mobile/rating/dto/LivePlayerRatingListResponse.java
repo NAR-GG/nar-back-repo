@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.rating.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import java.util.List;
 
 public record LivePlayerRatingListResponse(
@@ -22,7 +24,7 @@ public record LivePlayerRatingListResponse(
 			String playerImageUrl,
 			String teamSide,
 			String role,
-			String championName,
+			@JsonSerialize(using = EnglishText.class) String championName,
 			double averageRating,
 			long ratingCount,
 			Integer myRating) {

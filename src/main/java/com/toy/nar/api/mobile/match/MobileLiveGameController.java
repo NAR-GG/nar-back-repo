@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,6 +30,7 @@ public class MobileLiveGameController {
 		// 수집은 5초 주기지만 앱이 짧은 간격으로 폴링해도 서버가 버티도록 10초 캐시를 둔다.
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(Duration.ofSeconds(10)))
+				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(EnglishText)
 				.body(liveGameService.getChampions(gameId));
 	}
 

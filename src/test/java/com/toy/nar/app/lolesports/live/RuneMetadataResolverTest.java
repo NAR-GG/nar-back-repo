@@ -94,4 +94,14 @@ class RuneMetadataResolverTest {
 		assertThat(c.runeName(5013)).isEqualTo("강인함 및 둔화 저항 +10%");
 		assertThat(c.runeName(5001)).isEqualTo("체력 증가 +65");
 	}
+
+	@Test
+	void 영어_표는_파편도_영어명() {
+		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(true);
+		assertThat(c.runeName(5008)).isEqualTo("Adaptive Force +9");
+		RuneMetadataResolver.RuneBuild build = RuneMetadataResolver.assemble(null, null, List.of(5005), c);
+		assertThat(build.shards()).containsExactly(new RuneMetadataResolver.Shard("Attack Speed",
+				"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmodsattackspeedicon.png",
+				"+10%"));
+	}
 }
