@@ -141,4 +141,20 @@ class QuietAwarePushSenderTest {
 		verify(pushGateway, times(1)).send(List.of("loud-a", "loud-b", "quiet-a"), bilingual);
 		assertThat(outcome.result().successCount()).isEqualTo(3);
 	}
+
+	@Test
+	void 한_언어_묶음이_실패해도_다른_묶음_성공은_남는다() {
+		MobilePushMessage bilingual = new MobilePushMessage("제목", "본문", Map.of("type", "TEST"), "Title", "Body");
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(deviceRepository.findEnglishTokens(any())).thenReturn(List.of("loud-b"));
+		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any()))
+				.thenReturn(new MobilePushResult(2, 0, List.of(), List.of("loud-a", "quiet-a")));
+		when(pushGateway.send(eq(List.of("loud-b")), any())).thenThrow(new RuntimeException("timeout"));
+
+		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), bilingual);
+
+		assertThat(outcome.result().successTokens()).containsExactly("loud-a", "quiet-a");
+		assertThat(outcome.result().failureCount()).isEqualTo(1);
+		assertThat(outcome.result().invalidTokens()).isEmpty();
+	}
 }

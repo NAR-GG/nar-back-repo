@@ -85,18 +85,47 @@ public class QuietAwarePushSender {
 		if (english.isEmpty()) {
 			return pushGateway.send(tokens, message);
 		}
+		// 원래 순서를 지킨다(팬아웃 테스트·로그가 토큰 순서를 본다).
 		List<String> korean = tokens.stream().filter(t -> !english.contains(t)).toList();
+		List<String> englishTokens = tokens.stream().filter(english::contains).toList();
 		if (korean.isEmpty()) {
-			return pushGateway.send(List.copyOf(english), message.english());
+			return pushGateway.send(englishTokens, message.english());
 		}
 		// 대다수인 한국어를 먼저 — 영어 묶음 왕복만큼 늦어지지 않게.
-		MobilePushResult ko = pushGateway.send(korean, message);
-		MobilePushResult en = pushGateway.send(List.copyOf(english), message.english());
+		// 한 묶음이 예외로 끝나도 다른 묶음 결과는 살린다 — 통째로 던지면 호출처가 전원을 FAILED 로 남겨
+		// 이미 받은 쪽까지 재발송된다. 둘 다 실패할 때만 던진다(지금까지와 같은 실패 의미).
+		RuntimeException koError = null;
+		MobilePushResult ko;
+		try {
+			ko = pushGateway.send(korean, message);
+		} catch (RuntimeException e) {
+			koError = e;
+			ko = failed(korean);
+		}
+		MobilePushResult en;
+		try {
+			en = pushGateway.send(englishTokens, message.english());
+		} catch (RuntimeException e) {
+			if (koError != null) {
+				e.addSuppressed(koError);
+				throw e;
+			}
+			log.warn("[push] 영어 묶음 발송 실패 tokens={}: {}", englishTokens.size(), e.getMessage());
+			en = failed(englishTokens);
+		}
+		if (koError != null) {
+			log.warn("[push] 한국어 묶음 발송 실패 tokens={}: {}", korean.size(), koError.getMessage());
+		}
 		return new MobilePushResult(
 				ko.successCount() + en.successCount(),
 				ko.failureCount() + en.failureCount(),
 				concat(ko.invalidTokens(), en.invalidTokens()),
 				concat(ko.successTokens(), en.successTokens()));
+	}
+
+	/** 예외로 끝난 묶음 — 성공 토큰 없이 전부 실패로 센다(무효 토큰 아님 — 비활성화하지 않는다). */
+	private static MobilePushResult failed(List<String> tokens) {
+		return new MobilePushResult(0, tokens.size(), List.of(), List.of());
 	}
 
 	private static List<String> concat(List<String> a, List<String> b) {

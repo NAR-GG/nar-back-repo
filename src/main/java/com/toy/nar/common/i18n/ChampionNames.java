@@ -3,6 +3,8 @@ package com.toy.nar.common.i18n;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -35,6 +37,12 @@ public class ChampionNames {
 	private volatile Map<String, String> byKorean = Map.of();
 	private volatile Instant nextLoad = Instant.EPOCH;
 	private final AtomicBoolean loading = new AtomicBoolean();
+
+	/** 기동 직후 첫 영어 푸시·응답이 원문으로 나가지 않게 미리 적재를 건다(비동기 — 기동을 막지 않는다). */
+	@EventListener(ApplicationReadyEvent.class)
+	public void warmUp() {
+		english("");
+	}
 
 	/** 모르는 이름(이미 영어인 라이브 피드 값 포함)이면 null. */
 	public String english(String korean) {
