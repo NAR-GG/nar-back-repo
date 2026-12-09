@@ -574,11 +574,11 @@ public class LiveObjectEventRecorder {
 		}
 	}
 
-	/** [FCM #21] LIVE_EVENT 푸시 호출. 진영별 esportsTeamId(window 기준)로 이벤트를 일으킨 팀 구독자에게 발송. */
 	/** 푸시 문구 한국어·영어 한 쌍. 영어는 영어 기기(member_device.language='en')로 간다. */
 	private record PushText(String title, String body, String titleEn, String bodyEn) {
 	}
 
+	/** [FCM #21] LIVE_EVENT 푸시 호출. 진영별 esportsTeamId(window 기준)로 이벤트를 일으킨 팀 구독자에게 발송. */
 	private void fireLiveEventPush(ActiveLiveGame activeGame, String teamSide, String eventType,
 			PushText text, long eventOrder) {
 		try {
@@ -659,7 +659,7 @@ public class LiveObjectEventRecorder {
 			return switch (eventType) {
 				case EVENT_DRAGON -> acting + " slew the " + dragonEn(eventSubType);
 				case EVENT_BARON -> acting + " slew Baron";
-				case EVENT_TOWER -> acting + " destroyed tower #" + valueAfter;
+				case EVENT_TOWER -> acting + " took their " + ordinal(valueAfter) + " tower";
 				case EVENT_INHIBITOR -> acting + " destroyed an inhibitor";
 				default -> acting + " " + eventType;
 			};
@@ -723,8 +723,24 @@ public class LiveObjectEventRecorder {
 			return (en ? killerName + " slew " + victimName : killerName + "님이 " + victimName + "님을 처치했습니다")
 					+ setSuffix(activeGame, en);
 		}
+		if (en) {
+			return "Kills " + acting + " " + teamKillsAfter + " vs " + opponentKills + " " + opponent
+					+ setSuffix(activeGame, true);
+		}
 		return acting + " " + teamKillsAfter + " Kill vs " + opponentKills + " Kill " + opponent
-				+ setSuffix(activeGame, en);
+				+ setSuffix(activeGame, false);
+	}
+
+	/** 1st, 2nd, 3rd, 4th … 11th·12th·13th 포함. */
+	static String ordinal(int n) {
+		int mod100 = n % 100;
+		String suffix = mod100 >= 11 && mod100 <= 13 ? "th" : switch (n % 10) {
+			case 1 -> "st";
+			case 2 -> "nd";
+			case 3 -> "rd";
+			default -> "th";
+		};
+		return n + suffix;
 	}
 
 	private String textOrNull(JsonNode node, String field) {

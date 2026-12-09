@@ -77,10 +77,13 @@ public class MemberDevice {
 		register(member, platform, null);
 	}
 
+	/** {@code language} 가 null 이면(언어를 모르는 등록) 기존 값을 둔다. */
 	public void register(Member member, MobileDevicePlatform platform, String language) {
 		this.member = Objects.requireNonNull(member, "member must not be null");
 		this.platform = Objects.requireNonNull(platform, "platform must not be null");
-		this.language = language;
+		if (language != null) {
+			this.language = language;
+		}
 		this.active = true;
 		this.lastRegisteredAt = LocalDateTime.now();
 	}

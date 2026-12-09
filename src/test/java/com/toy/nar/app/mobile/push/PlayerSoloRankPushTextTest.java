@@ -12,4 +12,5 @@ class PlayerSoloRankPushTextTest {
 		assertThat(PlayerSoloRankPushService.resultLineEn("Ahri", false, null, 30)).isEqualTo("Ahri Loss");
 		assertThat(PlayerSoloRankPushService.resultLineEn("Ahri", null, null, null)).isEqualTo("Ahri game ended");
 	}
+
 }

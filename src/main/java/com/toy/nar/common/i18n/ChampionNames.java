@@ -38,13 +38,15 @@ public class ChampionNames {
 
 	/** 모르는 이름(이미 영어인 라이브 피드 값 포함)이면 null. */
 	public String english(String korean) {
-		// 직렬화 경로라 기다리지 않는다 — 한 스레드만 적재하고 나머지는 지금 표(처음엔 빈 표 → 원문)로 간다.
+		// 아무도 기다리지 않는다(응답 직렬화·푸시 스레드) — 적재는 가상 스레드에서 하고 지금 표(처음엔 빈 표 → 원문)로 간다.
 		if (Instant.now().isAfter(nextLoad) && loading.compareAndSet(false, true)) {
-			try {
-				load();
-			} finally {
-				loading.set(false);
-			}
+			Thread.startVirtualThread(() -> {
+				try {
+					load();
+				} finally {
+					loading.set(false);
+				}
+			});
 		}
 		return byKorean.get(korean);
 	}

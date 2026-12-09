@@ -128,4 +128,17 @@ class QuietAwarePushSenderTest {
 		verify(deviceRepository, never()).findEnglishTokens(any());
 		verify(pushGateway, times(1)).send(List.of("loud-a", "loud-b", "quiet-a"), message);
 	}
+
+	@Test
+	void 영어_기기_조회가_실패해도_전원에게_한국어로_보낸다() {
+		MobilePushMessage bilingual = new MobilePushMessage("제목", "본문", Map.of("type", "TEST"), "Title", "Body");
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(deviceRepository.findEnglishTokens(any())).thenThrow(new RuntimeException("pool exhausted"));
+		when(pushGateway.send(any(), any())).thenReturn(new MobilePushResult(3, 0, List.of(), List.of()));
+
+		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), bilingual);
+
+		verify(pushGateway, times(1)).send(List.of("loud-a", "loud-b", "quiet-a"), bilingual);
+		assertThat(outcome.result().successCount()).isEqualTo(3);
+	}
 }

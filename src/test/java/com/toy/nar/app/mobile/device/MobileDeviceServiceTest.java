@@ -11,9 +11,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,6 +71,41 @@ class MobileDeviceServiceTest {
 		assertThat(created.deviceId()).isEqualTo(3L);
 		assertThat(updated.platform()).isEqualTo(MobileDevicePlatform.IOS);
 		assertThat(updated.active()).isTrue();
+	}
+
+	@Test
+	void 등록_요청의_Accept_Language_로_언어를_남기고_헤더가_없으면_그대로_둔다() {
+		Member member = member(7L);
+		MemberDevice device = MemberDevice.builder()
+				.member(member).fcmToken("token").platform(MobileDevicePlatform.IOS).build();
+		when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
+		when(deviceRepository.findByFcmToken("token")).thenReturn(Optional.of(device));
+		when(deviceRepository.save(any(MemberDevice.class))).thenAnswer(invocation -> invocation.getArgument(0));
+		MobileDeviceRegistrationRequest request = new MobileDeviceRegistrationRequest("token", MobileDevicePlatform.IOS);
+
+		try {
+			register(request, "en-US", Locale.US);
+			assertThat(device.getLanguage()).isEqualTo("en");
+			// 헤더 없는 재등록(옛 앱·헤더 없는 경로)은 영어 사용자를 한국어로 되돌리지 않는다.
+			register(request, null, Locale.KOREAN);
+			assertThat(device.getLanguage()).isEqualTo("en");
+			register(request, "ko-KR", Locale.KOREA);
+			assertThat(device.getLanguage()).isEqualTo("ko");
+		} finally {
+			RequestContextHolder.resetRequestAttributes();
+			LocaleContextHolder.resetLocaleContext();
+		}
+	}
+
+	/** DispatcherServlet 이 하는 일(요청·로케일 컨텍스트)을 흉내 내고 등록한다. */
+	private void register(MobileDeviceRegistrationRequest request, String acceptLanguage, Locale resolved) {
+		MockHttpServletRequest http = new MockHttpServletRequest();
+		if (acceptLanguage != null) {
+			http.addHeader("Accept-Language", acceptLanguage);
+		}
+		RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
+		LocaleContextHolder.setLocale(resolved);
+		service.register(7L, request);
 	}
 
 	@Test

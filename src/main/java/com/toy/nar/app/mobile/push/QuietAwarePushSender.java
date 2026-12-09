@@ -2,6 +2,7 @@ package com.toy.nar.app.mobile.push;
 
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.Set;
  * <p>보낼 대상은 한 번에 몰아 보낸다. 회원별로 쪼개지 않는다 — 2026-08-04 프로덕션에서 구독자
  * 1,502명 개별 발송이 472초 걸려 솔랭 폴 스레드를 통째로 막은 적이 있다.</p>
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class QuietAwarePushSender {
@@ -72,16 +74,24 @@ public class QuietAwarePushSender {
 		if (!message.hasEnglish()) {
 			return pushGateway.send(tokens, message);
 		}
-		Set<String> english = new HashSet<>(deviceRepository.findEnglishTokens(tokens));
+		Set<String> english;
+		try {
+			english = new HashSet<>(deviceRepository.findEnglishTokens(tokens));
+		} catch (Exception e) {
+			// 언어를 몰라도 알림은 나가야 한다(잠자기 조회 실패 = 전원 발송과 같은 원칙). 전원 한국어로.
+			log.warn("[push] 영어 기기 조회 실패 — 전원 한국어로 보낸다 tokens={}: {}", tokens.size(), e.getMessage());
+			return pushGateway.send(tokens, message);
+		}
 		if (english.isEmpty()) {
 			return pushGateway.send(tokens, message);
 		}
 		List<String> korean = tokens.stream().filter(t -> !english.contains(t)).toList();
-		MobilePushResult en = pushGateway.send(List.copyOf(english), message.english());
 		if (korean.isEmpty()) {
-			return en;
+			return pushGateway.send(List.copyOf(english), message.english());
 		}
+		// 대다수인 한국어를 먼저 — 영어 묶음 왕복만큼 늦어지지 않게.
 		MobilePushResult ko = pushGateway.send(korean, message);
+		MobilePushResult en = pushGateway.send(List.copyOf(english), message.english());
 		return new MobilePushResult(
 				ko.successCount() + en.successCount(),
 				ko.failureCount() + en.failureCount(),

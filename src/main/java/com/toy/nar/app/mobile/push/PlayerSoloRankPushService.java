@@ -109,7 +109,7 @@ public class PlayerSoloRankPushService {
 				cheerTotal > 0 ? resultLine + " · 응원 " + String.format("%,d", cheerTotal) + "개" : resultLine,
 				endData,
 				player.getName() + " finished a ranked game",
-				cheerTotal > 0 ? resultEn + " · " + String.format("%,d", cheerTotal) + " cheers" : resultEn);
+				cheerTotal > 0 ? resultEn + " · " + String.format("%,d", cheerTotal) + (cheerTotal == 1 ? " cheer" : " cheers") : resultEn);
 		dispatch(player, gameId, EVENT_END, message);
 	}
 
