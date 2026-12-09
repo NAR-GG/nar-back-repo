@@ -51,6 +51,12 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
+  # 앱이 Accept-Language 로 언어를 보낸다. 헤더가 없거나 en 이 아니면 한국어(JVM 기본 로케일을 따르지 않게 고정).
+  # 영어로 바꾸는 필드는 common/i18n/EnglishText 참고.
+  web:
+    locale: ko
+    locale-resolver: accept-header
+
   # 이미지 업로드(백오피스 공지 5MB·선수 2MB). 기본 1MB 면 서비스 검증 전에 스프링이 먼저 막는다.
   # 컨테이너 상한은 가장 큰 용도(공지 5MB)에 맞추고, 용도별 상한은 각 서비스 검증이 담당한다.
   servlet:

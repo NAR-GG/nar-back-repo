@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.schedule.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
@@ -13,7 +15,7 @@ public record MobileScheduleFilterResponse(
 
 	public record LeagueOption(
 			String code,
-			String name,
+			@JsonSerialize(using = EnglishText.class) String name,
 			@Schema(description = "홈 순위표 칩. null=칩 없음 / false=점선 비활성 / true=선택 가능", nullable = true)
 			Boolean standings,
 			@Schema(description = "경기 카드 알림 벨 노출")

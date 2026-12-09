@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.player.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.common.i18n.EnglishText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.OffsetDateTime;
@@ -59,12 +61,12 @@ public record PlayerSoloRankResponse(
 			List<Boolean> results) {
 	}
 
-	public record Champion(String championName, String championImageUrl, int games, int wins, double kda) {
+	public record Champion(@JsonSerialize(using = EnglishText.class) String championName, String championImageUrl, int games, int wins, double kda) {
 	}
 
 	public record Game(
 			String gameId,
-			String championName,
+			@JsonSerialize(using = EnglishText.class) String championName,
 			String championImageUrl,
 			boolean win,
 			int kills,

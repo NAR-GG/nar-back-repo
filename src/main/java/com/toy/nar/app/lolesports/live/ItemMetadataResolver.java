@@ -1,6 +1,7 @@
 package com.toy.nar.app.lolesports.live;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.toy.nar.common.i18n.EnglishText;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
@@ -26,6 +28,7 @@ public class ItemMetadataResolver {
 	private static final String TAG_BOOTS = "Boots";
 	/** 퀘스트 없이 채울 수 있는 코어 칸 수. 7번째는 퀘스트 칸으로 뺀다. */
 	private static final int CORE_SLOTS = 6;
+	private static final String ENGLISH_LOCALE = "en_US";
 
 	private final WebClient webClient;
 
@@ -35,12 +38,13 @@ public class ItemMetadataResolver {
 	@Value("${lolesports.live.item-refresh-minutes:360}")
 	private long refreshMinutes;
 
-	private volatile Instant loadedAt = Instant.EPOCH;
 	private volatile String dataDragonVersion = null;
-	private volatile Map<Integer, ItemInfo> itemsById = new HashMap<>();
+	/** 로케일(ko_KR·en_US)별 한 벌. 영어는 영어 요청이 처음 올 때 적재한다. */
+	private final Map<String, Map<Integer, ItemInfo>> itemsByLocale = new ConcurrentHashMap<>();
+	private final Map<String, Instant> loadedAtByLocale = new ConcurrentHashMap<>();
 
 	public List<String> resolveItemNames(List<Integer> itemIds) {
-		ensureLoaded();
+		Map<Integer, ItemInfo> itemsById = ensureLoaded();
 		List<String> names = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -64,7 +68,7 @@ public class ItemMetadataResolver {
 	 * 하위템 잔재이므로 뒤쪽을 버린다.
 	 */
 	public ItemGroups resolveItemGroups(List<Integer> itemIds) {
-		ensureLoaded();
+		Map<Integer, ItemInfo> itemsById = ensureLoaded();
 		List<ResolvedItem> resolved = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -127,7 +131,7 @@ public class ItemMetadataResolver {
 	}
 
 	public List<String> resolveItemImageUrls(List<Integer> itemIds) {
-		ensureLoaded();
+		Map<Integer, ItemInfo> itemsById = ensureLoaded();
 		List<String> imageUrls = new ArrayList<>();
 		for (Integer itemId : itemIds) {
 			if (itemId == null || itemId <= 0) {
@@ -143,20 +147,26 @@ public class ItemMetadataResolver {
 		return imageUrls;
 	}
 
-	private void ensureLoaded() {
-		Instant now = Instant.now();
-		if (!itemsById.isEmpty() && Duration.between(loadedAt, now).toMinutes() < refreshMinutes) {
-			return;
-		}
-		synchronized (this) {
-			if (!itemsById.isEmpty() && Duration.between(loadedAt, Instant.now()).toMinutes() < refreshMinutes) {
-				return;
+	/** 요청 언어의 아이템 표. 영어 요청(Accept-Language: en)이면 en_US, 아니면 설정 로케일(기본 ko_KR). */
+	private Map<Integer, ItemInfo> ensureLoaded() {
+		String locale = EnglishText.isEnglish() ? ENGLISH_LOCALE : itemLocale;
+		if (!fresh(locale)) {
+			synchronized (this) {
+				if (!fresh(locale)) {
+					loadFromDataDragon(locale);
+				}
 			}
-			loadFromDataDragon();
 		}
+		return itemsByLocale.getOrDefault(locale, Map.of());
 	}
 
-	private void loadFromDataDragon() {
+	private boolean fresh(String locale) {
+		Instant at = loadedAtByLocale.get(locale);
+		return at != null && itemsByLocale.containsKey(locale)
+				&& Duration.between(at, Instant.now()).toMinutes() < refreshMinutes;
+	}
+
+	private void loadFromDataDragon(String itemLocale) {
 		try {
 			JsonNode versions = webClient.get()
 					.uri("https://ddragon.leagueoflegends.com/api/versions.json")
@@ -208,11 +218,11 @@ public class ItemMetadataResolver {
 				}
 			});
 
-			this.itemsById = newItemsById;
+			this.itemsByLocale.put(itemLocale, newItemsById);
 			this.dataDragonVersion = latestVersion;
-			this.loadedAt = Instant.now();
-			log.info("Loaded item metadata from Data Dragon: version={}, itemCount={}",
-					latestVersion, newItemsById.size());
+			this.loadedAtByLocale.put(itemLocale, Instant.now());
+			log.info("Loaded item metadata from Data Dragon: version={}, locale={}, itemCount={}",
+					latestVersion, itemLocale, newItemsById.size());
 		} catch (Exception e) {
 			log.warn("Failed to refresh item metadata: {}", e.getMessage());
 		}
