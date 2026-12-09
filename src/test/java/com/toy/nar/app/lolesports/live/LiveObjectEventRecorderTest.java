@@ -103,9 +103,11 @@ class LiveObjectEventRecorderTest {
 		// 킬러 ON 은 window 기준 Blue=BLG 소속 → 구독 대상 팀은 team-blg.
 		// 문구는 선수명(summonerName)만 쓴다 — 태그가 이미 포함되고 정식 팀명을 붙이면 중복돼 보인다.
 		ArgumentCaptor<String> title = ArgumentCaptor.forClass(String.class);
+		ArgumentCaptor<String> titleEn = ArgumentCaptor.forClass(String.class);
 		verify(pushService).notifyLiveEvent(
-				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any());
+				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any(), titleEn.capture(), any());
 		assertThat(title.getValue()).isEqualTo("ON님이 Zeus님을 처치했습니다");
+		assertThat(titleEn.getValue()).isEqualTo("ON slew Zeus");
 	}
 
 	@Test
@@ -159,7 +161,7 @@ class LiveObjectEventRecorderTest {
 		when(pushService.isEnabled()).thenReturn(true);
 		doAnswer(invocation -> sentInTransaction.add(inTransaction.get()))
 				.when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(),
-						any(), any(), any(), any());
+						any(), any(), any(), any(), any(), any());
 		LiveObjectEventRecorder txRecorder = new LiveObjectEventRecorder(
 				objectEventRepository, mock(NotificationService.class), pushService, leagueConfigService, tx);
 		when(leagueConfigService.isNotificationEnabled("LCK")).thenReturn(true);

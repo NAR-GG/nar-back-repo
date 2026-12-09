@@ -48,6 +48,10 @@ public class MemberDevice {
 	@Column(name = "active", nullable = false)
 	private boolean active;
 
+	/** 푸시 문구 언어("en" | "ko"). 등록 요청의 Accept-Language 로 채운다. null 은 옛 등록 = 한국어. */
+	@Column(name = "language", length = 8)
+	private String language;
+
 	@Column(name = "last_registered_at", nullable = false)
 	private LocalDateTime lastRegisteredAt;
 
@@ -70,8 +74,13 @@ public class MemberDevice {
 	}
 
 	public void register(Member member, MobileDevicePlatform platform) {
+		register(member, platform, null);
+	}
+
+	public void register(Member member, MobileDevicePlatform platform, String language) {
 		this.member = Objects.requireNonNull(member, "member must not be null");
 		this.platform = Objects.requireNonNull(platform, "platform must not be null");
+		this.language = language;
 		this.active = true;
 		this.lastRegisteredAt = LocalDateTime.now();
 	}

@@ -61,7 +61,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 	void setUp() {
 		service = new PlayerSoloRankPushService(
 				deviceRepository, deliveryRepository, pushGateway, notificationService, quietAwarePushSender,
-				cheerRepository);
+				cheerRepository, null);
 		when(pushGateway.isAvailable()).thenReturn(true);
 	}
 
@@ -83,7 +83,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		verify(deliveryRepository, never()).markFailedAll(any(), any(), any(), any(), any());
 		// 알림함에는 발송 성공 회원과 건너뛴 회원이 모두 남아야 한다(발송 전에 예약자 전원으로 기록).
 		ArgumentCaptor<Collection<Long>> feed = ArgumentCaptor.forClass(Collection.class);
-		verify(notificationService).recordAll(feed.capture(), any(), anyString(), any(), any());
+		verify(notificationService).recordAll(feed.capture(), any(), anyString(), any(), any(), any(), any());
 		assertThat(feed.getValue()).containsExactlyInAnyOrder(7L, 8L);
 	}
 
@@ -108,7 +108,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 
 		verify(deliveryRepository, times(1)).reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"));
 		verify(deliveryRepository, times(1)).markSentAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"));
-		verify(notificationService, times(1)).recordAll(any(), any(), anyString(), any(), any());
+		verify(notificationService, times(1)).recordAll(any(), any(), anyString(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -127,7 +127,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		// 알림함은 발송 전에 예약자 전원으로 남긴다 — FCM 실패자(7번)도 포함된다.
 		// 발송 결과를 기다리면 푸시를 받고 바로 마이구독을 열었을 때 비어 있다.
 		ArgumentCaptor<Collection<Long>> recorded = ArgumentCaptor.forClass(Collection.class);
-		verify(notificationService).recordAll(recorded.capture(), any(), anyString(), any(), any());
+		verify(notificationService).recordAll(recorded.capture(), any(), anyString(), any(), any(), any(), any());
 		assertThat(recorded.getValue()).containsExactlyInAnyOrder(7L, 8L);
 	}
 
@@ -173,7 +173,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		assertThat(failed.getValue()).containsExactly(7L, 8L);
 		verify(deliveryRepository, never()).markSentAll(any(), anyLong(), anyString(), anyString());
 		// FCM 이 죽어도 알림함에는 남는다 — 앱을 열면 무슨 알림이 있었는지는 보여야 한다.
-		verify(notificationService).recordAll(any(), any(), anyString(), any(), any());
+		verify(notificationService).recordAll(any(), any(), anyString(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -190,7 +190,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		// 실측 2026-08-11(Zeus 구독 1,440명): 기기 수신 → 피드 INSERT 까지 약 29초.
 		InOrder order = inOrder(notificationService, quietAwarePushSender,
 				cheerRepository);
-		order.verify(notificationService).recordAll(any(), any(), anyString(), any(), any());
+		order.verify(notificationService).recordAll(any(), any(), anyString(), any(), any(), any(), any());
 		order.verify(quietAwarePushSender).send(any(), any());
 	}
 

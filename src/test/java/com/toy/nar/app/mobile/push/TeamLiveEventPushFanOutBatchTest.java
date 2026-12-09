@@ -88,7 +88,7 @@ class TeamLiveEventPushFanOutBatchTest {
 
 		verify(deliveryRepository, times(1)).reserveAll(any(), eq(MATCH_ID), eq(SET_NUMBER), anyString(), anyLong());
 		verify(deliveryRepository, times(1)).markSentAll(any(), eq(MATCH_ID), eq(SET_NUMBER), anyString(), anyLong());
-		verify(notificationService, times(1)).recordAll(any(), any(), anyString(), any(), any());
+		verify(notificationService, times(1)).recordAll(any(), any(), anyString(), any(), any(), any(), any());
 		// 구독자 단위 호출이 남아 있으면 안 된다.
 		verify(deliveryRepository, never()).reserve(anyLong(), anyString(), anyInt(), anyString(), anyLong());
 		verify(deliveryRepository, never()).markSent(anyLong(), anyString(), anyInt(), anyString(), anyLong());

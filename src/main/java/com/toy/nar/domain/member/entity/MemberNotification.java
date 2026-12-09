@@ -48,6 +48,13 @@ public class MemberNotification {
 	@Column(name = "body", length = 500)
 	private String body;
 
+	/** 영어 앱용 문구. null 이면 한국어 문구를 보여 준다(옛 알림·영어 문구 없는 종류). */
+	@Column(name = "title_en", length = 255)
+	private String titleEn;
+
+	@Column(name = "body_en", length = 500)
+	private String bodyEn;
+
 	/** 딥링크·참조 식별자(playerId/matchId/gameId/setNumber 등). 푸시 data 를 그대로 보존한다. */
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(name = "data")
@@ -65,11 +72,24 @@ public class MemberNotification {
 			String title,
 			String body,
 			Map<String, String> data) {
+		this(member, type, title, body, data, null, null);
+	}
+
+	public MemberNotification(
+			Member member,
+			MemberNotificationType type,
+			String title,
+			String body,
+			Map<String, String> data,
+			String titleEn,
+			String bodyEn) {
 		this.member = member;
 		this.type = type;
 		this.title = title;
 		this.body = body;
 		this.data = data;
+		this.titleEn = titleEn;
+		this.bodyEn = bodyEn;
 		this.createdAt = LocalDateTime.now();
 	}
 

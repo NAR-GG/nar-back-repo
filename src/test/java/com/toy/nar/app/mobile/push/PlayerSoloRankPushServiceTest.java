@@ -54,7 +54,7 @@ class PlayerSoloRankPushServiceTest {
 	void setUp() {
 		service = new PlayerSoloRankPushService(
 				deviceRepository, deliveryRepository, pushGateway, notificationService, quietAwarePushSender,
-				cheerRepository);
+				cheerRepository, null);
 		when(pushGateway.isAvailable()).thenReturn(true);
 	}
 
@@ -106,7 +106,10 @@ class PlayerSoloRankPushServiceTest {
 								"queueType", "솔로 랭크",
 								"deepLink", "nar://players/10",
 								"championImageUrl", "ahri.png",
-								"opggUrl", "https://www.op.gg/summoners/kr/Faker-KR1")));
+								"opggUrl", "https://www.op.gg/summoners/kr/Faker-KR1"),
+						// 영어 기기용. 챔피언 영어명 표가 없으면(테스트는 null 주입) 받은 이름 그대로.
+						"Faker started a ranked game",
+						"Playing 아리 · Send a cheer!"));
 	}
 
 	@Test
@@ -231,4 +234,5 @@ class PlayerSoloRankPushServiceTest {
 		ReflectionTestUtils.setField(device, "id", id);
 		return device;
 	}
+
 }

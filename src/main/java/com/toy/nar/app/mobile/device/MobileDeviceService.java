@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.device;
 
+import com.toy.nar.common.i18n.EnglishText;
 import com.toy.nar.app.mobile.device.dto.MobileDeviceRegistrationRequest;
 import com.toy.nar.app.mobile.device.dto.MobileDeviceResponse;
 import com.toy.nar.domain.member.entity.Member;
@@ -31,7 +32,8 @@ public class MobileDeviceService {
 						.fcmToken(request.fcmToken())
 						.platform(request.platform())
 						.build());
-		device.register(member, request.platform());
+		// 앱은 콜드 스타트마다 기기를 다시 등록한다 — 앱 언어를 바꾸면 다음 등록부터 푸시 문구가 따라간다.
+		device.register(member, request.platform(), EnglishText.isEnglish() ? "en" : "ko");
 		return MobileDeviceResponse.from(deviceRepository.save(device));
 	}
 

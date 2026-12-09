@@ -16,6 +16,10 @@ public interface MemberDeviceRepository extends JpaRepository<MemberDevice, Long
 
 	Optional<MemberDevice> findByFcmToken(String fcmToken);
 
+	/** 주어진 토큰 중 영어로 등록된 것. 푸시를 언어별로 나눠 보낼 때 쓴다. */
+	@Query("SELECT d.fcmToken FROM MemberDevice d WHERE d.fcmToken IN :tokens AND d.language = 'en'")
+	List<String> findEnglishTokens(@Param("tokens") Collection<String> tokens);
+
 	Optional<MemberDevice> findByIdAndMember_Id(Long id, Long memberId);
 
 	/** 한 회원의 활성 기기 전부 — 커뮤니티 댓글 알림처럼 수신자가 1명인 발송용. */

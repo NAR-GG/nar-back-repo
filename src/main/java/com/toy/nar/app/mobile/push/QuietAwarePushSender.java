@@ -1,9 +1,11 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +26,7 @@ public class QuietAwarePushSender {
 
 	private final MobilePushGateway pushGateway;
 	private final QuietHoursResolver quietHoursResolver;
+	private final MemberDeviceRepository deviceRepository;
 
 	/**
 	 * 발송 결과.
@@ -58,6 +61,37 @@ public class QuietAwarePushSender {
 					new MobilePushResult(0, 0, List.of(), List.of()),
 					List.copyOf(skipped));
 		}
-		return new Outcome(pushGateway.send(sendTokens, message), List.copyOf(skipped));
+		return new Outcome(sendByLanguage(sendTokens, message), List.copyOf(skipped));
+	}
+
+	/**
+	 * 영어 문구가 있으면 영어 기기와 나머지를 갈라 두 번 보낸다. 결과는 하나로 합친다 —
+	 * 호출처는 토큰별 성공·무효를 보므로 어느 묶음에서 나왔는지 몰라도 된다.
+	 */
+	private MobilePushResult sendByLanguage(List<String> tokens, MobilePushMessage message) {
+		if (!message.hasEnglish()) {
+			return pushGateway.send(tokens, message);
+		}
+		Set<String> english = new HashSet<>(deviceRepository.findEnglishTokens(tokens));
+		if (english.isEmpty()) {
+			return pushGateway.send(tokens, message);
+		}
+		List<String> korean = tokens.stream().filter(t -> !english.contains(t)).toList();
+		MobilePushResult en = pushGateway.send(List.copyOf(english), message.english());
+		if (korean.isEmpty()) {
+			return en;
+		}
+		MobilePushResult ko = pushGateway.send(korean, message);
+		return new MobilePushResult(
+				ko.successCount() + en.successCount(),
+				ko.failureCount() + en.failureCount(),
+				concat(ko.invalidTokens(), en.invalidTokens()),
+				concat(ko.successTokens(), en.successTokens()));
+	}
+
+	private static List<String> concat(List<String> a, List<String> b) {
+		List<String> all = new ArrayList<>(a);
+		all.addAll(b);
+		return List.copyOf(all);
 	}
 }

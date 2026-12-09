@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -27,11 +28,14 @@ class QuietAwarePushSenderTest {
 	@Mock
 	private QuietHoursResolver quietHoursResolver;
 
+	@Mock
+	private MemberDeviceRepository deviceRepository;
+
 	private final MobilePushMessage message =
 			new MobilePushMessage("제목", "본문", Map.of("type", "TEST"));
 
 	private QuietAwarePushSender sender() {
-		return new QuietAwarePushSender(pushGateway, quietHoursResolver);
+		return new QuietAwarePushSender(pushGateway, quietHoursResolver, deviceRepository);
 	}
 
 	private static Map<Long, List<String>> tokens() {
@@ -92,5 +96,36 @@ class QuietAwarePushSenderTest {
 
 		// 호출처가 LinkedHashMap 을 넘기고 팬아웃 테스트가 토큰 순서로 단정한다.
 		verify(pushGateway).send(List.of("loud-a", "loud-b", "quiet-a"), message);
+	}
+
+	@Test
+	void 영어_문구가_있으면_영어_기기만_영어로_따로_보내고_결과를_합친다() {
+		MobilePushMessage bilingual = new MobilePushMessage("제목", "본문", Map.of("type", "TEST"), "Title", "Body");
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(deviceRepository.findEnglishTokens(any())).thenReturn(List.of("loud-b"));
+		when(pushGateway.send(eq(List.of("loud-b")), any()))
+				.thenReturn(new MobilePushResult(1, 0, List.of(), List.of("loud-b")));
+		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any()))
+				.thenReturn(new MobilePushResult(1, 1, List.of("quiet-a"), List.of("loud-a")));
+
+		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), bilingual);
+
+		verify(pushGateway).send(List.of("loud-b"), new MobilePushMessage("Title", "Body", Map.of("type", "TEST")));
+		verify(pushGateway).send(List.of("loud-a", "quiet-a"), bilingual);
+		assertThat(outcome.result().successCount()).isEqualTo(2);
+		assertThat(outcome.result().failureCount()).isEqualTo(1);
+		assertThat(outcome.result().successTokens()).containsExactlyInAnyOrder("loud-a", "loud-b");
+		assertThat(outcome.result().invalidTokens()).containsExactly("quiet-a");
+	}
+
+	@Test
+	void 영어_문구가_없으면_언어를_조회하지_않고_한_번에_보낸다() {
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(pushGateway.send(any(), any())).thenReturn(new MobilePushResult(3, 0, List.of(), List.of()));
+
+		sender().send(tokens(), message);
+
+		verify(deviceRepository, never()).findEnglishTokens(any());
+		verify(pushGateway, times(1)).send(List.of("loud-a", "loud-b", "quiet-a"), message);
 	}
 }

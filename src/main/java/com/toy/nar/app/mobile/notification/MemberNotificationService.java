@@ -40,11 +40,24 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data) {
+		record(memberId, type, title, body, data, null, null);
+	}
+
+	/** {@code titleEn}·{@code bodyEn} 은 영어 앱이 볼 문구. null 이면 한국어 문구를 보여 준다. */
+	@Transactional
+	public void record(
+			Long memberId,
+			MemberNotificationType type,
+			String title,
+			String body,
+			Map<String, String> data,
+			String titleEn,
+			String bodyEn) {
 		if (memberId == null || type == null || title == null) {
 			return;
 		}
 		Member member = memberRepository.getReferenceById(memberId);
-		notificationRepository.save(new MemberNotification(member, type, title, body, data));
+		notificationRepository.save(new MemberNotification(member, type, title, body, data, titleEn, bodyEn));
 	}
 
 	/**
@@ -64,7 +77,19 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data) {
-		notificationRepository.insertAll(memberIds, type, title, body, data);
+		recordAll(memberIds, type, title, body, data, null, null);
+	}
+
+	@Transactional
+	public void recordAll(
+			Collection<Long> memberIds,
+			MemberNotificationType type,
+			String title,
+			String body,
+			Map<String, String> data,
+			String titleEn,
+			String bodyEn) {
+		notificationRepository.insertAll(memberIds, type, title, body, data, titleEn, bodyEn);
 	}
 
 	/**

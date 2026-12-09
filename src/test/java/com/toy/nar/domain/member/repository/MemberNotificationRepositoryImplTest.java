@@ -49,7 +49,7 @@ class MemberNotificationRepositoryImplTest {
 	}
 
 	@Test
-	@DisplayName("한 INSERT 에 행 수만큼 VALUES 를 싣고 컬럼 7개를 바인딩한다")
+	@DisplayName("한 INSERT 에 행 수만큼 VALUES 를 싣고 컬럼 8개를 바인딩한다")
 	void 다중_VALUES_로_넣는다() {
 		when(jdbcTemplate.update(anyString(), any(Object[].class))).thenReturn(3);
 		ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
@@ -64,9 +64,9 @@ class MemberNotificationRepositoryImplTest {
 
 		verify(jdbcTemplate).update(sql.capture(), params.capture());
 		assertThat(sql.getValue()).startsWith("INSERT INTO member_notification");
-		assertThat(sql.getValue()).contains("(?, ?, ?, ?, ?, NULL, ?), (?, ?, ?, ?, ?, NULL, ?), (?, ?, ?, ?, ?, NULL, ?)");
-		// member_id, type, title, body, data, created_at → 행당 6개 바인딩(read_at 은 상수 NULL)
-		assertThat(params.getValue()).hasSize(18);
+		assertThat(sql.getValue()).contains("(?, ?, ?, ?, ?, NULL, ?, ?, ?), (?, ?, ?, ?, ?, NULL, ?, ?, ?), (?, ?, ?, ?, ?, NULL, ?, ?, ?)");
+		// member_id, type, title, body, data, created_at, title_en, body_en → 행당 8개 바인딩(read_at 은 상수 NULL)
+		assertThat(params.getValue()).hasSize(24);
 		assertThat(params.getValue()[0]).isEqualTo(7L);
 		assertThat(params.getValue()[1]).isEqualTo("SET_START");
 		// data 는 JSON 문자열로 직렬화돼 들어간다.
@@ -87,7 +87,7 @@ class MemberNotificationRepositoryImplTest {
 				null);
 
 		verify(jdbcTemplate).update(anyString(), params.capture());
-		assertThat(params.getValue()).hasSize(6);
+		assertThat(params.getValue()).hasSize(8);
 		// data 가 없으면 컬럼도 null 이다.
 		assertThat(params.getValue()[4]).isNull();
 	}
