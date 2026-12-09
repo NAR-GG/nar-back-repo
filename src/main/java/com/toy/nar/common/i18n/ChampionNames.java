@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 한글 챔피언명 → 영어 표시명("리 신" → "Lee Sin").
@@ -27,24 +28,28 @@ public class ChampionNames {
 	private static final String DDRAGON = "https://ddragon.leagueoflegends.com";
 	private static final Duration REFRESH = Duration.ofHours(6);
 	private static final Duration RETRY = Duration.ofMinutes(1);
+	private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
 	private final WebClient webClient;
 
 	private volatile Map<String, String> byKorean = Map.of();
 	private volatile Instant nextLoad = Instant.EPOCH;
+	private final AtomicBoolean loading = new AtomicBoolean();
 
 	/** 모르는 이름(이미 영어인 라이브 피드 값 포함)이면 null. */
 	public String english(String korean) {
-		if (Instant.now().isAfter(nextLoad)) {
-			load();
+		// 직렬화 경로라 기다리지 않는다 — 한 스레드만 적재하고 나머지는 지금 표(처음엔 빈 표 → 원문)로 간다.
+		if (Instant.now().isAfter(nextLoad) && loading.compareAndSet(false, true)) {
+			try {
+				load();
+			} finally {
+				loading.set(false);
+			}
 		}
 		return byKorean.get(korean);
 	}
 
-	private synchronized void load() {
-		if (!Instant.now().isAfter(nextLoad)) {
-			return;
-		}
+	private void load() {
 		nextLoad = Instant.now().plus(RETRY);
 		try {
 			String version = get("/api/versions.json").get(0).asText();
@@ -68,6 +73,6 @@ public class ChampionNames {
 	}
 
 	private JsonNode get(String path) {
-		return webClient.get().uri(DDRAGON + path).retrieve().bodyToMono(JsonNode.class).block();
+		return webClient.get().uri(DDRAGON + path).retrieve().bodyToMono(JsonNode.class).block(TIMEOUT);
 	}
 }

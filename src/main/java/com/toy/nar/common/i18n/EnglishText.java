@@ -32,6 +32,7 @@ public class EnglishText extends StdSerializer<String> {
 			Map.entry("결승", "Finals"),
 			Map.entry("4강", "Semifinals"),
 			Map.entry("8강", "Quarterfinals"),
+			Map.entry("16강", "Round of 16"),
 			Map.entry("스위스", "Swiss"),
 			Map.entry("플레이오프", "Playoffs"),
 			Map.entry("플레이-인", "Play-In"),
@@ -109,7 +110,8 @@ public class EnglishText extends StdSerializer<String> {
 		Matcher round = ROUND.matcher(ko);
 		if (round.matches()) {
 			String head = round.group(1);
-			return (head.isEmpty() ? "" : of(head) + " ") + "Round " + round.group(2);
+			String en = (head.isEmpty() ? "" : of(head) + " ") + "Round " + round.group(2);
+			return HANGUL.matcher(en).find() ? ko : en;
 		}
 		// 조각마다 번역해 다시 잇는다. 아무 조각도 사전에 없으면 원문과 같은 문자열이 된다("GEN vs IG").
 		// 한글이 남으면 반만 옮긴 셈("Finals 진출전")이라 원문을 그대로 둔다.

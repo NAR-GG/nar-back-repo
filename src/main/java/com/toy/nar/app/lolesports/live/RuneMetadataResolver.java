@@ -146,7 +146,7 @@ public class RuneMetadataResolver {
 		for (Integer id : perks) {
 			if (id >= 5000 && id < 6000) {
 				Shard shard = catalog.shard(id);
-				shards.add(shard != null ? shard : new Shard("파편-" + id, null, null));
+				shards.add(shard != null ? shard : new Shard((catalog.english() ? "Shard-" : "파편-") + id, null, null));
 				continue;
 			}
 			Integer styleId = catalog.runeStyleById.get(id);

@@ -34,6 +34,8 @@ class EnglishTextTest {
 		assertThat(EnglishText.of("1라운드")).isEqualTo("Round 1");
 		assertThat(EnglishText.of("이기면 8강 진출")).isEqualTo("Win to reach Quarterfinals");
 		assertThat(EnglishText.of("전체")).isEqualTo("All");
+		assertThat(EnglishText.of("정규시즌 통산")).isEqualTo("Regular Season");
+		assertThat(EnglishText.of("16강")).isEqualTo("Round of 16");
 		assertThat(EnglishText.of("LCK 공식 채널 · 한국어")).isEqualTo("LCK Official · Korean");
 		assertThat(EnglishText.of("LPL 한국어 중계")).isEqualTo("LPL Korean broadcast");
 	}
@@ -42,6 +44,9 @@ class EnglishTextTest {
 	void 모르는_문자열과_영어는_그대로() {
 		assertThat(EnglishText.of("GEN vs IG")).isEqualTo("GEN vs IG");
 		assertThat(EnglishText.of("새 블록 | A vs B")).isEqualTo("새 블록 | A vs B");
+		// 반만 옮겨지면 원문("Finals 진출전" 같은 한영 혼용을 내보내지 않는다).
+		assertThat(EnglishText.of("결승 진출전 | A vs B")).isEqualTo("결승 진출전 | A vs B");
+		assertThat(EnglishText.of("새블록 2라운드")).isEqualTo("새블록 2라운드");
 		assertThat(EnglishText.of("")).isEmpty();
 	}
 
