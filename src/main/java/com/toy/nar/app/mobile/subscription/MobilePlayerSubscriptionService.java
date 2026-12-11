@@ -197,10 +197,8 @@ public class MobilePlayerSubscriptionService {
 	@Transactional
 	public void delete(Long memberId, Long playerId) {
 		requireMember(memberId);
-		MemberFavoritePlayer subscription = subscriptionRepository
-				.findByMember_IdAndPlayer_Id(memberId, playerId)
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "선수 구독을 찾을 수 없습니다."));
-		subscriptionRepository.delete(subscription);
+		// 멱등 삭제 — 팀 구독 해제와 같은 이유(연타 시 낙관적 락 500).
+		subscriptionRepository.deleteByMemberIdAndPlayerId(memberId, playerId);
 	}
 
 	private Member requireMember(Long memberId) {

@@ -5,6 +5,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -24,6 +25,10 @@ public interface MemberTeamNotificationSubscriptionRepository
 
 	@EntityGraph(attributePaths = "team")
 	Optional<MemberTeamNotificationSubscription> findByMember_IdAndTeam_Id(Long memberId, Long teamId);
+
+	@Modifying
+	@Query("DELETE FROM MemberTeamNotificationSubscription s WHERE s.member.id = :memberId AND s.team.id = :teamId")
+	int deleteByMemberIdAndTeamId(@Param("memberId") Long memberId, @Param("teamId") Long teamId);
 
 	// 백오피스 구독 탭: 특정 팀을 구독한 회원 목록(최근 구독순) + 알림 토글 상태. 페이징.
 	// field(memberId|nickname|email) + q 로 검색. 닉네임은 화면 표기와 동일한 "name#tag" 기준.
