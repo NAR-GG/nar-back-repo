@@ -233,17 +233,11 @@ class MobilePlayerSubscriptionServiceTest {
 
 	@Test
 	void deletesOnlyRequestedSubscription() {
-		MemberFavoritePlayer subscription = MemberFavoritePlayer.builder()
-				.member(member(7L))
-				.player(player(10L, "Faker"))
-				.build();
 		when(memberRepository.findById(7L)).thenReturn(Optional.of(member(7L)));
-		when(subscriptionRepository.findByMember_IdAndPlayer_Id(7L, 10L))
-				.thenReturn(Optional.of(subscription));
 
 		service.delete(7L, 10L);
 
-		verify(subscriptionRepository).delete(subscription);
+		verify(subscriptionRepository).deleteByMemberIdAndPlayerId(7L, 10L);
 	}
 
 	@Test
