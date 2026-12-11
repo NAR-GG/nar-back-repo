@@ -4,6 +4,7 @@ import com.toy.nar.domain.member.entity.MemberMatchSubscription;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,7 +19,10 @@ public interface MemberMatchSubscriptionRepository
 	java.util.Optional<com.toy.nar.domain.member.entity.MemberMatchSubscription>
 			findByMemberIdAndMatchId(Long memberId, String matchId);
 
-	void deleteByMemberIdAndMatchId(Long memberId, String matchId);
+	// 파생 deleteBy 는 읽고 한 건씩 지워서 해제 연타 시 낙관적 락 500 이 난다 — 벌크로 지운다.
+	@Modifying
+	@Query("DELETE FROM MemberMatchSubscription s WHERE s.member.id = :memberId AND s.matchId = :matchId")
+	int deleteByMemberIdAndMatchId(@Param("memberId") Long memberId, @Param("matchId") String matchId);
 
 	@Query("""
 			SELECT subscription.matchId
