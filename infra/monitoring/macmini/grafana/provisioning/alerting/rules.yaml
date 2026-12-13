@@ -101,6 +101,15 @@ groups:
       #
       # limit 이 없는 파드는 오른쪽 시리즈가 없어 매칭이 안 되고 조용히 빠진다 —
       # 의도된 것이다. 천장이 없으면 "천장까지 몇 %" 가 성립하지 않는다.
+      #
+      # JVM 파드(nar 의 `app` 컨테이너)는 92% 다. 80% 는 Go 기준이라 JVM 엔 평상시 값이다.
+      # 힙이 -Xmx 까지 게으르게 커밋되고 안 돌려주므로, 생존 힙이 178MiB 여도
+      # working set 이 힙 커밋(600~920) + 논힙·네이티브(~800, 기동 후 평탄) 로 70~85% 를 오간다.
+      # 2026-12-10~11 nar-web 이 78~83% 사이를 넘나들며 하루 수차례 울렸다(누수 아님 —
+      # Old Gen 최소값 4일 내내 174~181MiB). 7일 실측 최고는 web 85%.
+      # 이론상 최악(힙 Xmx 까지 커밋 + 논힙 p99)은 web 1024+866=92.3%, scheduler 1200+598=88%
+      # 라 92% 는 그 끝선이다. 넘으면 네이티브가 평소 밖으로 자랐다는 뜻이라 그때 본다.
+      # 임계를 PromQL 안에 둬서 해제 알림엔 마지막 발화 값이 찍힌다(현재 값 아님).
       - uid: infra-pod-memory-ceiling
         title: 파드 메모리 천장 근접
         condition: THRESHOLD
@@ -127,10 +136,23 @@ groups:
               editorMode: code
               instant: true
               range: false
+              # 임계는 PromQL 안에서 건다(컨테이너마다 다르다). 아래 THRESHOLD 는 "결과가 있나" 만 본다.
               expr: |
-                max by (namespace, pod, container) (container_memory_working_set_bytes{container!=""})
-                /
-                max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
+                (
+                  max by (namespace, pod, container) (container_memory_working_set_bytes{container!=""})
+                  /
+                  max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
+                  > 0.8
+                  unless on (namespace, pod, container)
+                  kube_pod_container_resource_limits{resource="memory", namespace="nar", container="app"}
+                )
+                or
+                (
+                  max by (namespace, pod, container) (container_memory_working_set_bytes{namespace="nar", container="app"})
+                  /
+                  max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory", namespace="nar", container="app"})
+                  > 0.92
+                )
           - refId: THRESHOLD
             relativeTimeRange:
               from: 0
@@ -146,4 +168,4 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [0.8]
+                    params: [0]
