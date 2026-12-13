@@ -160,7 +160,7 @@ class MobileTeamNotificationServiceTest {
 		assertThat(updated.setStartEnabled()).isFalse();
 		assertThat(updated.setEndEnabled()).isTrue();
 		assertThat(updated.liveEventEnabled()).isTrue();
-		verify(subscriptionRepository).delete(subscription);
+		verify(subscriptionRepository).deleteByMemberIdAndTeamId(7L, 1L);
 	}
 
 	@Test

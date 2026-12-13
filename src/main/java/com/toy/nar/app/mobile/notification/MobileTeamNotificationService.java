@@ -117,11 +117,9 @@ public class MobileTeamNotificationService {
 	@Transactional
 	public void delete(Long memberId, Long teamId) {
 		requireMember(memberId);
-		MemberTeamNotificationSubscription subscription = subscriptionRepository
-				.findByMember_IdAndTeam_Id(memberId, teamId)
-				.orElseThrow(() -> new ResponseStatusException(
-						HttpStatus.NOT_FOUND, "팀 알림 구독을 찾을 수 없습니다."));
-		subscriptionRepository.delete(subscription);
+		// 멱등 삭제. 조회 후 엔티티 delete 는 해제 버튼 연타·재시도가 겹치면 뒤 요청이
+		// "0 rows" 낙관적 락 예외로 500 이 났다(2026-12-10). 이미 없으면 목표 상태라 204.
+		subscriptionRepository.deleteByMemberIdAndTeamId(memberId, teamId);
 	}
 
 	@Transactional
