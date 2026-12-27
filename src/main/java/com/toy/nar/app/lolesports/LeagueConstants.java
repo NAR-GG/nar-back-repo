@@ -166,7 +166,8 @@ public final class LeagueConstants {
     }
 
     /**
-     * lolesports API 리그 slug → 내부 리그명. slug이 리그 코드와 다른 리그(EWC: ewc_lol, KESPA: kespa_cup)만 보정한다.
+     * lolesports API 리그 slug → 내부 리그명.
+     * slug이 리그 코드와 다른 리그(EWC: ewc_lol, KESPA: kespa_cup, CBLOL: cblol-brazil)만 보정한다.
      */
     public static String fromApiSlug(String slug) {
         String upper = slug == null ? "" : slug.trim().toUpperCase();
@@ -175,6 +176,9 @@ public final class LeagueConstants {
         }
         if ("KESPA_CUP".equals(upper)) {
             return "KESPA";
+        }
+        if ("CBLOL-BRAZIL".equals(upper)) {
+            return "CBLOL";
         }
         return upper;
     }

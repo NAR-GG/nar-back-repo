@@ -12,6 +12,13 @@ class LeagueConstantsTest {
 	}
 
 	@Test
+	void CBLOL_slug은_내부_리그명으로_보정된다() {
+		assertThat(LeagueConstants.fromApiSlug("cblol-brazil")).isEqualTo("CBLOL");
+		assertThat(LeagueConstants.fromApiSlug("CBLOL-BRAZIL")).isEqualTo("CBLOL");
+		assertThat(LeagueConstants.fromApiSlug("cblol")).isEqualTo("CBLOL");
+	}
+
+	@Test
 	void 일반_리그_slug은_대문자화만_한다() {
 		assertThat(LeagueConstants.fromApiSlug("lck")).isEqualTo("LCK");
 		assertThat(LeagueConstants.fromApiSlug("first_stand")).isEqualTo("FIRST_STAND");

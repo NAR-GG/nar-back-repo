@@ -950,6 +950,29 @@ class MobileScheduleServiceTest {
 	}
 
 	@Test
+	void storedLeagueOutsideAllowedListDoesNotFailMatchPage() {
+		when(leagueMatchRepository.findMobileMatchPage(null, null, null, null, null, PageRequest.of(0, 4)))
+				.thenReturn(List.of(
+						match("m-br", "CBLOL-BRAZIL", LocalDateTime.of(2026, 1, 18, 16, 0), "VKS", "PAIN", "completed"),
+						match("m-new", "new_league", LocalDateTime.of(2026, 1, 17, 9, 0), "AAA", "BBB", "completed"),
+						match("m-lck", "LCK", LocalDateTime.of(2026, 1, 16, 9, 0), "T1", "GEN", "completed")));
+
+		MobileMatchPageResponse response = service.getMatchPage("ALL", null, null, null, null, 3, null);
+
+		assertThat(response.matches())
+				.extracting(MobileScheduleListResponse.MobileMatchSummary::leagueName)
+				.containsExactly("CBLOL", "NEW_LEAGUE", "LCK");
+	}
+
+	@Test
+	void storedLeagueOutsideAllowedListDoesNotFailSingleMatch() {
+		when(leagueMatchRepository.findById("m-br")).thenReturn(Optional.of(
+				match("m-br", "CBLOL-BRAZIL", LocalDateTime.of(2026, 1, 18, 16, 0), "VKS", "PAIN", "completed")));
+
+		assertThat(service.getMatch("m-br").leagueName()).isEqualTo("CBLOL");
+	}
+
+	@Test
 	void invalidLeagueThrowsInvalidInput() {
 		assertThatThrownBy(() -> service.getDailySchedules(LocalDate.of(2026, 4, 1), List.of("abc"), null))
 				.isInstanceOf(CustomException.class)
