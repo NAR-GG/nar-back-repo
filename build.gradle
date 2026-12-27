@@ -116,8 +116,6 @@ tasks.register('generateJooq', JavaExec) {
 
 tasks.named('test') {
 	useJUnitPlatform()
-	systemProperty 'api.version', '1.44'
-	testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat 'full' }
 	systemProperties System.properties.findAll { key, _ ->
 		key.startsWith('benchmark.') || key.startsWith('deadlock.') || key.startsWith('dataintegrity.')
 				|| key.startsWith('fullcontext.') || key.startsWith('apns.')
