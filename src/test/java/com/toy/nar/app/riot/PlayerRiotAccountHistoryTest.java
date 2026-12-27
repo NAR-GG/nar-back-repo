@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 @DataJpaTest(properties = {
 		"spring.flyway.enabled=false",
 		"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import({PlayerRiotAccountSyncService.class, PlayerAdminService.class, ObjectMapper.class})
+@Import({PlayerRiotAccountSyncService.class, PlayerAdminService.class, RiotMonitorProperties.class, ObjectMapper.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @ExtendWith(OutputCaptureExtension.class)
 class PlayerRiotAccountHistoryTest {
