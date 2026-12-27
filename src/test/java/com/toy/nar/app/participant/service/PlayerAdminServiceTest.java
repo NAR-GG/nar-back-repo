@@ -24,6 +24,7 @@ import com.toy.nar.api.admin.BackofficeController;
 import com.toy.nar.app.riot.PlayerRiotAccountSyncService;
 import com.toy.nar.app.riot.RiotApiException;
 import com.toy.nar.domain.participant.entity.Player;
+import com.toy.nar.domain.participant.entity.PlayerRiotAccountChangeSource;
 import com.toy.nar.domain.participant.entity.Team;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
 import com.toy.nar.domain.participant.repository.TeamRepository;
@@ -189,7 +190,8 @@ class PlayerAdminServiceTest {
 		assertThat(created.getName()).isEqualTo("Deft");
 		assertThat(created.getGameAccounts()).contains("Deft#8366");
 		assertThat(created.isGameAccountsLocked()).isTrue();
-		verify(playerRiotAccountSyncService).resolveAndSaveInCurrentTransaction(created, "Deft#8366", "KR");
+		verify(playerRiotAccountSyncService).resolveAndSaveInCurrentTransaction(created, "Deft#8366", "KR",
+				PlayerRiotAccountChangeSource.ADMIN_CREATE);
 	}
 
 	@Test
@@ -204,7 +206,8 @@ class PlayerAdminServiceTest {
 
 		assertThat(result.getGameAccounts()).contains("gromp#1508");
 		assertThat(result.getImageUrl()).isEqualTo("https://cdn/x.png");
-		verify(playerRiotAccountSyncService).resolveAndSaveInCurrentTransaction(player, "gromp#1508", "EUW1");
+		verify(playerRiotAccountSyncService).resolveAndSaveInCurrentTransaction(player, "gromp#1508", "EUW1",
+				PlayerRiotAccountChangeSource.ADMIN_REPLACE);
 	}
 
 	@Test
@@ -215,7 +218,7 @@ class PlayerAdminServiceTest {
 
 		assertThatThrownBy(() -> playerAdminService.attachSoloRankAccount(554L, "noHash", "EUW", null))
 				.isInstanceOf(IllegalArgumentException.class);
-		verify(playerRiotAccountSyncService, never()).resolveAndSaveInCurrentTransaction(any(), any(), any());
+		verify(playerRiotAccountSyncService, never()).resolveAndSaveInCurrentTransaction(any(), any(), any(), any());
 	}
 
 	@Test
@@ -233,7 +236,7 @@ class PlayerAdminServiceTest {
 	void rejectsInvalidSoloRankRiotId() {
 		assertThatThrownBy(() -> playerAdminService.createSoloRankPlayer("Deft", null, "NoHashTag", null))
 				.isInstanceOf(IllegalArgumentException.class);
-		verify(playerRiotAccountSyncService, never()).resolveAndSaveInCurrentTransaction(any(), any(), any());
+		verify(playerRiotAccountSyncService, never()).resolveAndSaveInCurrentTransaction(any(), any(), any(), any());
 	}
 
 	@Test

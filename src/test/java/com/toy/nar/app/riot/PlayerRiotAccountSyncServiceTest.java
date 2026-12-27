@@ -5,7 +5,9 @@ import com.toy.nar.app.riot.dto.PlayerRiotAccountSyncResult;
 import com.toy.nar.app.riot.dto.RiotAccountResolveResponse;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.entity.PlayerRiotAccount;
+import com.toy.nar.domain.participant.entity.PlayerRiotAccountChangeSource;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
+import com.toy.nar.domain.participant.repository.PlayerRiotAccountHistoryRepository;
 import com.toy.nar.domain.participant.repository.PlayerRiotAccountRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,8 @@ class PlayerRiotAccountSyncServiceTest {
 
 	private final PlayerRepository playerRepository = mock(PlayerRepository.class);
 	private final PlayerRiotAccountRepository playerRiotAccountRepository = mock(PlayerRiotAccountRepository.class);
+	private final PlayerRiotAccountHistoryRepository playerRiotAccountHistoryRepository =
+			mock(PlayerRiotAccountHistoryRepository.class);
 	private final RiotApiClient riotApiClient = mock(RiotApiClient.class);
 	private final PlatformTransactionManager transactionManager = new NoOpTransactionManager();
 
@@ -44,6 +48,7 @@ class PlayerRiotAccountSyncServiceTest {
 		syncService = new PlayerRiotAccountSyncService(
 				playerRepository,
 				playerRiotAccountRepository,
+				playerRiotAccountHistoryRepository,
 				riotApiClient,
 				riotMonitorProperties,
 				new ObjectMapper(),
@@ -65,8 +70,10 @@ class PlayerRiotAccountSyncServiceTest {
 				.thenReturn(new RiotAccountResolveResponse("puuid-1", "Peyz", "KR11"));
 		when(playerRiotAccountRepository.saveAndFlush(any(PlayerRiotAccount.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
+		when(playerRiotAccountHistoryRepository.saveAndFlush(any()))
+				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		PlayerRiotAccountSyncResult result = syncService.syncPrimaryAccounts();
+		PlayerRiotAccountSyncResult result = syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC);
 
 		ArgumentCaptor<PlayerRiotAccount> captor = ArgumentCaptor.forClass(PlayerRiotAccount.class);
 		verify(playerRiotAccountRepository).saveAndFlush(captor.capture());
@@ -82,6 +89,8 @@ class PlayerRiotAccountSyncServiceTest {
 				.thenReturn(new RiotAccountResolveResponse("puuid-na", "Hide in bush", "NYKR"));
 		when(playerRiotAccountRepository.findByPuuid("puuid-na")).thenReturn(Optional.empty());
 		when(playerRiotAccountRepository.saveAndFlush(any(PlayerRiotAccount.class)))
+				.thenAnswer(invocation -> invocation.getArgument(0));
+		when(playerRiotAccountHistoryRepository.saveAndFlush(any()))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
 		PlayerRiotAccount saved = syncService.addSecondaryAccount(player, "Hide in bush#NYKR", "NA");
@@ -121,7 +130,7 @@ class PlayerRiotAccountSyncServiceTest {
 				500))
 				.when(riotApiClient).assertConfigured();
 
-		assertThatThrownBy(() -> syncService.syncPrimaryAccounts())
+		assertThatThrownBy(() -> syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC))
 				.isInstanceOf(RiotApiException.class)
 				.hasMessageContaining("RIOT_API_ENABLED=true")
 				.hasMessageContaining("RIOT_API_KEY");

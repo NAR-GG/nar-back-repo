@@ -12,6 +12,7 @@ import com.toy.nar.app.riot.PlayerRiotAccountSyncService;
 import com.toy.nar.app.riot.RiotPlatform;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.entity.PlayerRiotAccount;
+import com.toy.nar.domain.participant.entity.PlayerRiotAccountChangeSource;
 import com.toy.nar.domain.participant.entity.Team;
 import com.toy.nar.domain.participant.repository.PlayerRepository;
 import com.toy.nar.domain.participant.repository.TeamRepository;
@@ -92,7 +93,8 @@ public class PlayerAdminService {
 		player.overrideGameAccounts(serializeGameAccounts(List.of(
 				new BackofficeController.GameAccountEntry(resolvedRegion, riotId, null))));
 		playerRiotAccountSyncService.resolveAndSaveInCurrentTransaction(
-				player, riotId, RiotPlatform.toPlatform(resolvedRegion));
+				player, riotId, RiotPlatform.toPlatform(resolvedRegion),
+				PlayerRiotAccountChangeSource.ADMIN_CREATE);
 		return player;
 	}
 
@@ -113,7 +115,8 @@ public class PlayerAdminService {
 			player.setImageUrl(imageCdn.player(imageUrl.trim()));
 		}
 		playerRiotAccountSyncService.resolveAndSaveInCurrentTransaction(
-				player, riotId, RiotPlatform.toPlatform(resolvedRegion));
+				player, riotId, RiotPlatform.toPlatform(resolvedRegion),
+				PlayerRiotAccountChangeSource.ADMIN_REPLACE);
 		return player;
 	}
 
