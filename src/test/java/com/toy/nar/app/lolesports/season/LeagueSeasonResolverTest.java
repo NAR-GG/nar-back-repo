@@ -23,6 +23,13 @@ class LeagueSeasonResolverTest {
 		assertSeason("LCK", "lck_cup_2026", 2026, "Cup");
 	}
 
+	/** V102 가 채우는 시즌 값과 동기화가 채우는 값이 같아야 한다. */
+	@Test
+	void parsesCblolSplitSlugs() {
+		assertSeason("CBLOL", "cblol_split_3_2026", 2026, "Split 3");
+		assertSeason("CBLOL", "cblol_split_1_2027", 2027, "Split 1");
+	}
+
 	@Test
 	void fallsBackToStartDateYearWhenSlugHasNoYear() {
 		LeagueSeasonResolver.LeagueSeason season = LeagueSeasonResolver.parseSeason(

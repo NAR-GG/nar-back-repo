@@ -678,7 +678,8 @@ public class MobileScheduleService {
 				toScheduledTime(match, offset),
 				match.getState(),
 				match.getMatchTitle(),
-				normalizeLeague(match.getLeagueName()),
+				// 저장된 값은 요청값 검증(normalizeLeague)에 넣지 않는다 — 모르는 리그명 한 건이 페이지 전체를 400 으로 만든다.
+				LeagueConstants.fromApiSlug(match.getLeagueName()),
 				toTeamResult(
 						match.getBlueTeamName(),
 						match.getBlueTeamCode(),

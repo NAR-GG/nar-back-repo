@@ -111,6 +111,21 @@ class WorldsServiceTest {
     }
 
     @Test
+    @DisplayName("업스트림 slug cblol-brazil 은 내부 리그명 CBLOL 로 담긴다")
+    void fetchMatchDetailsForSchedule_mapsCblolBrazilSlug() throws Exception {
+        setupWebClientMock(createMockDetailResponse("cblol-brazil", "unstarted", null));
+
+        MatchResultDto result = (MatchResultDto) ReflectionTestUtils.invokeMethod(
+                worldsService,
+                "fetchMatchDetailsForSchedule",
+                "115565525419348905", "2026-01-18T16:00:00Z", "Regular Season", "unstarted"
+        );
+
+        assertThat(result).isNotNull();
+        assertThat(result.getLeagueName()).isEqualTo("CBLOL");
+    }
+
+    @Test
     @DisplayName("inProgress 상태이고 한국어 유튜브 스트림이 있을 때 해당 URL 반환 (우선순위 1)")
     void fetchMatchDetailsForSchedule_inProgress_koYoutube() throws Exception {
         // given
