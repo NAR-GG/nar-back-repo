@@ -315,6 +315,37 @@ class PlayerRiotAccountSyncServiceTest {
 		assertKept(current, "Blue#KR33");
 	}
 
+	// ── 이미 다른 행에 등록된 계정 ──
+
+	@Test
+	void 이미_다른_행에_등록된_후보는_건너뛰고_다음_후보를_쓴다() {
+		PlayerRiotAccount current = tracked("Smash", "dead#KR1", "KR",
+				kr("dead#KR1") + "," + kr("owned#KR1") + "," + kr("other#KR1"), false);
+		ownedByAnotherRow("puuid-owned#KR1");
+		active("puuid-owned#KR1");
+		active("puuid-other#KR1");
+
+		sync();
+
+		assertSaved(current, "other#KR1");
+	}
+
+	@Test
+	void 첫_후보가_이미_다른_행에_등록돼_있으면_활동_중인_주_계정을_지킨다() {
+		PlayerRiotAccount current = tracked("Smash", "main#KR1", "KR", kr("owned#KR1") + "," + kr("main#KR1"), false);
+		ownedByAnotherRow("puuid-owned#KR1");
+		active("puuid-owned#KR1");
+		active("puuid-main#KR1");
+
+		assertThat(sync().failedPlayers()).isEmpty();
+
+		assertKept(current, "main#KR1");
+	}
+
+	private void ownedByAnotherRow(String puuid) {
+		when(playerRiotAccountRepository.findByPuuid(puuid)).thenReturn(Optional.of(mock(PlayerRiotAccount.class)));
+	}
+
 	/** 선수는 KRX Viper#0010 으로 바꿨고, 비게 된 Blue#KR33 은 활동 중인 다른 사람이 쓴다. */
 	private void renamedAndSquatted() {
 		when(riotApiClient.resolveAccountByPuuid("puuid-Blue#KR33"))

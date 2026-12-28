@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -28,11 +30,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 /**
@@ -97,10 +102,13 @@ class PlayerRiotAccountHistoryTest {
 	}
 
 	/** 프로필 크롤러가 game_accounts 를 갈아 끼운 상태를 만든다. */
-	private void crawled(String riotId) {
+	private void crawled(String... riotIds) {
+		String accounts = Arrays.stream(riotIds)
+				.map(riotId -> "{\"region\":\"KR\",\"riotId\":\"" + riotId + "\"}")
+				.collect(Collectors.joining(",", "[", "]"));
 		Player player = playerRepository.findById(zeka.getId()).orElseThrow();
 		player.unlockGameAccounts();
-		player.updateProfile(null, null, null, null, "[{\"region\":\"KR\",\"riotId\":\"" + riotId + "\"}]");
+		player.updateProfile(null, null, null, null, accounts);
 		playerRepository.save(player);
 	}
 
@@ -175,6 +183,112 @@ class PlayerRiotAccountHistoryTest {
 		adminService.update(zeka.getId(), null, null, null, null, null,
 				List.of(new GameAccountEntry("KR", "95190213del#KR1", null)));
 		assertThat(primary().getPuuid()).isEqualTo("puuid-dead");
+	}
+
+	// ── 안 잠긴 선수: 목록이 새 이름으로 바뀐 뒤에도 옛 이름을 이 선수 것으로 알아본다 ──
+
+	@Test
+	void 새_이름_뒤에_남은_옛_이름을_남이_써도_쉬는_동안_옮기지_않는다() {
+		renamed("suis", "kr7", "renamed", "0010");
+		crawled("renamed#0010", "suis#kr7");
+		syncDays(1, "puuid-suis");
+		assertThat(primary().getRiotId()).isEqualTo("renamed#0010");
+
+		active("puuid-suis", false); // 30일 쉰다
+
+		syncDays(3, "puuid-suis");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void 목록이_뒤집혀_남이_쓰는_옛_이름이_첫_줄에_와도_옮기지_않는다(boolean playing) {
+		renamed("suis", "kr7", "renamed", "0010");
+		crawled("renamed#0010", "suis#kr7");
+		syncDays(1, "puuid-suis");
+
+		active("puuid-suis", playing);
+		crawled("suis#kr7", "renamed#0010");
+		syncDays(3, "puuid-suis");
+
+		crawled("renamed#0010", "suis#kr7");
+		syncDays(2, "puuid-suis");
+	}
+
+	@Test
+	void 목록에_없던_동안_거쳐_간_이름도_이_선수_것으로_알아본다() {
+		renamed("suis", "kr7", "middle", "1");
+		crawled("suis#kr7");
+		syncDays(2, "puuid-suis");
+
+		renamed("middle", "1", "last", "2");
+		syncDays(1, "puuid-suis");
+		active("puuid-suis", false);
+		crawled("last#2", "middle#1", "suis#kr7");
+
+		syncDays(3, "puuid-suis");
+	}
+
+	@Test
+	void 예전에_쓰던_다른_계정으로_돌아갈_때도_이름이_아니라_그때_puuid_로_찾는다() {
+		crawled("95190213del#KR1", "suis#kr7");
+		syncDays(1, "puuid-dead");
+
+		renamed("suis", "kr7", "renamed", "0010");
+		active("puuid-dead", false);
+
+		syncDays(3, "puuid-suis");
+	}
+
+	// ── 동기화가 고르는 사이 어드민이 바꾼 계정은 되돌리지 않는다 ──
+
+	@Test
+	void 고르는_사이_어드민이_다른_계정으로_바꾸면_저장하지_않는다() {
+		riotAccount("other", "KR1", "puuid-other");
+		crawled("other#KR1");
+		when(riotApiClient.hasSoloRankMatchSince(eq("puuid-other"), any(), any())).thenAnswer(invocation -> {
+			adminService.attachSoloRankAccount(zeka.getId(), "95190213del#KR1", "KR", null);
+			return true;
+		});
+
+		assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).skippedPlayers())
+				.containsExactly("Zeka");
+
+		assertThat(primary().getPuuid()).isEqualTo("puuid-dead");
+		assertThat(latest().getSource()).isEqualTo(PlayerRiotAccountChangeSource.ADMIN_REPLACE);
+	}
+
+	@Test
+	void 고르는_사이_어드민이_같은_이름의_새_주인으로_바꿔도_저장하지_않는다() {
+		when(riotApiClient.resolveAccountByPuuid("puuid-suis")).thenAnswer(invocation -> {
+			riotAccount("suis", "kr7", "puuid-new-owner");
+			adminService.attachSoloRankAccount(zeka.getId(), "suis#kr7", "KR", null);
+			return new RiotAccountResolveResponse("puuid-suis", "suis", "kr7");
+		});
+
+		assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).skippedPlayers())
+				.containsExactly("Zeka");
+
+		assertThat(primary().getPuuid()).isEqualTo("puuid-new-owner");
+	}
+
+	/** puuid-suis 의 이름이 바뀌고, 비게 된 옛 이름은 솔랭을 하는 다른 사람이 가져간다. */
+	private void renamed(String oldName, String oldTag, String newName, String newTag) {
+		riotAccount(oldName, oldTag, "puuid-squatter");
+		riotAccount(newName, newTag, "puuid-suis");
+		when(riotApiClient.resolveAccountByPuuid("puuid-suis"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-suis", newName, newTag));
+	}
+
+	private void active(String puuid, boolean active) {
+		when(riotApiClient.hasSoloRankMatchSince(eq(puuid), any(), any())).thenReturn(active);
+	}
+
+	private void syncDays(int days, String expectedPuuid) {
+		for (int day = 1; day <= days; day++) {
+			assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).failedPlayers())
+					.isEmpty();
+			assertThat(primary().getPuuid()).as("%d일째", day).isEqualTo(expectedPuuid);
+		}
 	}
 
 	private PlayerRiotAccount primary() {
