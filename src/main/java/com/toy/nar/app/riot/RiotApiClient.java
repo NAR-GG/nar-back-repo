@@ -16,6 +16,7 @@ import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -90,6 +91,17 @@ public class RiotApiClient {
 				+ count);
 		String[] response = getRequired(uri, String[].class, "Riot solo rank match list fetch failed");
 		return Arrays.asList(response);
+	}
+
+	/** {@code since} 이후 솔로 랭크(queue=420)를 한 판이라도 했는지. 조회 실패는 예외로 올린다. */
+	public boolean hasSoloRankMatchSince(String puuid, String platform, Instant since) {
+		ensureConfigured();
+		URI uri = URI.create(RiotPlatform.regionalHost(platform)
+				+ "/lol/match/v5/matches/by-puuid/"
+				+ encodePathSegment(puuid)
+				+ "/ids?queue=420&start=0&count=1&startTime="
+				+ since.getEpochSecond());
+		return getRequired(uri, String[].class, "Riot solo rank activity check failed").length > 0;
 	}
 
 	/** 매치 상세(플랫폼별 지역 라우팅). 완료 매치 폴백 감지용. */

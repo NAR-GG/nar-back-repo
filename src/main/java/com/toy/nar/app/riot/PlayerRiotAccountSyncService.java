@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +35,9 @@ import static org.springframework.transaction.TransactionDefinition.PROPAGATION_
 public class PlayerRiotAccountSyncService {
 
 	private static final String KR_PLATFORM = "KR";
+
+	/** 이 기간 안에 솔랭이 한 판도 없으면 쓰지 않는 계정으로 본다. */
+	private static final Duration ACTIVITY_WINDOW = Duration.ofDays(30);
 
 	private final PlayerRepository playerRepository;
 	private final PlayerRiotAccountRepository playerRiotAccountRepository;
@@ -52,14 +57,18 @@ public class PlayerRiotAccountSyncService {
 
 		for (Player player : players) {
 			try {
-				Optional<PrimaryAccountCandidate> candidateOptional = extractPrimaryAccount(player);
-				if (candidateOptional.isEmpty()) {
+				List<PrimaryAccountCandidate> candidates = extractCandidates(player);
+				if (candidates.isEmpty()) {
 					skippedPlayers.add(player.getName());
 					continue;
 				}
 
-				PrimaryAccountCandidate candidate = candidateOptional.get();
-				syncSinglePlayerAccount(player, candidate, source);
+				Optional<ResolvedAccount> selected = selectPrimaryAccount(player, candidates);
+				if (selected.isEmpty()) {
+					skippedPlayers.add(player.getName());
+					continue;
+				}
+				persistInNewTransaction(player, selected.get(), source);
 				syncedCount++;
 			} catch (IllegalArgumentException e) {
 				failedPlayers.add(player.getName());
@@ -79,12 +88,80 @@ public class PlayerRiotAccountSyncService {
 				failedPlayers);
 	}
 
-	private void syncSinglePlayerAccount(
-			Player player, PrimaryAccountCandidate candidate, PlayerRiotAccountChangeSource source) {
+	/**
+	 * 일일 동기화가 저장할 계정을 고른다. empty 면 지금 주 계정을 그대로 둔다.
+	 *
+	 * <p>크롤링 목록의 순서와 표시 티어는 실제 사용 여부와 무관하다. 첫 줄이 죽은 계정이거나 순서만 뒤바뀌어도
+	 * 주 계정이 넘어가 솔랭 알림이 끊겼다(2026-12). 그래서 첫 계정에 최근 솔랭이 있을 때만 목록을 따르고,
+	 * 없으면 지금 주 계정 → 목록의 나머지 계정 순으로 최근 솔랭이 있는 것을 쓴다.
+	 *
+	 * <p>Riot 조회 실패(429 포함)는 "활동 없음"이 아니다. 예외를 그대로 올려 이 선수를 건너뛰게 한다.
+	 */
+	private Optional<ResolvedAccount> selectPrimaryAccount(Player player, List<PrimaryAccountCandidate> candidates) {
+		PrimaryAccountCandidate first = candidates.get(0);
+		Optional<PlayerRiotAccount> currentOptional = player.isGameAccountsLocked() || !KR_PLATFORM.equals(first.platform())
+				? Optional.empty()
+				: playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(player.getId());
+		if (currentOptional.isEmpty()) {
+			// 관리자가 잠근 계정, KR 계정이 없는 해외 선수, 신규 선수는 활동을 따지지 않고 첫 계정을 쓴다.
+			return Optional.of(resolve(first.riotId(), first.platform()));
+		}
+
+		PlayerRiotAccount current = currentOptional.get();
+		Optional<ResolvedAccount> firstResolved = resolveIfExists(first);
+		if (firstResolved.isPresent() && hasRecentSoloRank(firstResolved.get().puuid(), first.platform())) {
+			return firstResolved;
+		}
+
+		boolean firstIsCurrent = firstResolved.isPresent()
+				&& Objects.equals(firstResolved.get().puuid(), current.getPuuid());
+		if (!firstIsCurrent && hasRecentSoloRank(current.getPuuid(), current.getPlatform())) {
+			log.info("Keeping active primary account player={} current={} inactiveFirst={}",
+					player.getName(), current.getRiotId(), first.riotId());
+			return Optional.empty();
+		}
+
+		for (PrimaryAccountCandidate candidate : candidates.subList(1, candidates.size())) {
+			if (RiotIdParser.parse(candidate.riotId()).isEmpty()) {
+				continue;
+			}
+			Optional<ResolvedAccount> resolved = resolveIfExists(candidate);
+			// 지금 주 계정은 위에서 이미 활동 없음으로 확인했다.
+			if (resolved.isPresent()
+					&& !Objects.equals(resolved.get().puuid(), current.getPuuid())
+					&& hasRecentSoloRank(resolved.get().puuid(), candidate.platform())) {
+				log.info("Replacing inactive primary account player={} current={} active={}",
+						player.getName(), current.getRiotId(), resolved.get().riotId());
+				return resolved;
+			}
+		}
+
+		log.info("No active KR account; keeping primary account player={} current={}", player.getName(), current.getRiotId());
+		// 같은 계정이면 저장해도 바뀌는 것은 닉네임뿐이다.
+		return firstIsCurrent ? firstResolved : Optional.empty();
+	}
+
+	private boolean hasRecentSoloRank(String puuid, String platform) {
+		return riotApiClient.hasSoloRankMatchSince(puuid, platform, Instant.now().minus(ACTIVITY_WINDOW));
+	}
+
+	/** 크롤링 목록에는 닉네임이 바뀌어 더는 없는 Riot ID 가 남는다. 404 만 empty 이고 나머지 실패는 그대로 올린다. */
+	private Optional<ResolvedAccount> resolveIfExists(PrimaryAccountCandidate candidate) {
+		try {
+			return Optional.of(resolve(candidate.riotId(), candidate.platform()));
+		} catch (RiotApiException e) {
+			if (e.getStatusCode() == 404) {
+				return Optional.empty();
+			}
+			throw e;
+		}
+	}
+
+	private void persistInNewTransaction(
+			Player player, ResolvedAccount resolved, PlayerRiotAccountChangeSource source) {
 		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 		transactionTemplate.setPropagationBehavior(PROPAGATION_REQUIRES_NEW);
-		transactionTemplate.executeWithoutResult(
-				status -> resolveAndPersist(player, candidate.riotId(), candidate.platform(), source));
+		transactionTemplate.executeWithoutResult(status -> persist(player, resolved, source));
 	}
 
 	// 현재 트랜잭션에 참여해 Riot ID를 검증·해석하고 PlayerRiotAccount를 저장한다.
@@ -92,30 +169,35 @@ public class PlayerRiotAccountSyncService {
 	public void resolveAndSaveInCurrentTransaction(
 			Player player, String riotId, String platform, PlayerRiotAccountChangeSource source) {
 		riotApiClient.assertConfigured();
-		resolveAndPersist(player, riotId, platform, source);
+		persist(player, resolve(riotId, platform), source);
 	}
 
-	private void resolveAndPersist(
-			Player player, String riotId, String platform, PlayerRiotAccountChangeSource source) {
-		String normalizedPlatform = RiotPlatform.toPlatform(platform);
+	private ResolvedAccount resolve(String riotId, String platform) {
 		RiotIdParser.ParsedRiotId parsedRiotId = RiotIdParser.parse(riotId)
 				.orElseThrow(() -> new IllegalArgumentException("Invalid Riot ID: " + riotId));
-
-		RiotAccountResolveResponse accountResponse = riotApiClient.resolveAccountByRiotId(
+		RiotAccountResolveResponse response = riotApiClient.resolveAccountByRiotId(
 				parsedRiotId.gameName(),
 				parsedRiotId.tagLine());
+		return new ResolvedAccount(
+				parsedRiotId.normalizedRiotId(),
+				response.gameName(),
+				response.tagLine(),
+				RiotPlatform.toPlatform(platform),
+				response.puuid());
+	}
 
+	private void persist(Player player, ResolvedAccount resolved, PlayerRiotAccountChangeSource source) {
 		Optional<PlayerRiotAccount> existing =
 				playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(player.getId());
 		PlayerRiotAccountHistory.Identity previous = existing.map(PlayerRiotAccountHistory.Identity::of).orElse(null);
 		PlayerRiotAccount playerRiotAccount = existing
 				.orElseGet(() -> PlayerRiotAccount.builder()
 						.player(player)
-						.riotId(parsedRiotId.normalizedRiotId())
-						.gameName(accountResponse.gameName())
-						.tagLine(accountResponse.tagLine())
-						.platform(normalizedPlatform)
-						.puuid(accountResponse.puuid())
+						.riotId(resolved.riotId())
+						.gameName(resolved.gameName())
+						.tagLine(resolved.tagLine())
+						.platform(resolved.platform())
+						.puuid(resolved.puuid())
 						.summonerId("")
 						.primaryAccount(true)
 						.enabled(true)
@@ -123,11 +205,11 @@ public class PlayerRiotAccountSyncService {
 						.build());
 
 		playerRiotAccount.updateResolvedAccount(
-				parsedRiotId.normalizedRiotId(),
-				accountResponse.gameName(),
-				accountResponse.tagLine(),
-				normalizedPlatform,
-				accountResponse.puuid());
+				resolved.riotId(),
+				resolved.gameName(),
+				resolved.tagLine(),
+				resolved.platform(),
+				resolved.puuid());
 		playerRiotAccount.markPrimaryAccount(true);
 		playerRiotAccount.setEnabled(true);
 		recordChange(playerRiotAccountRepository.saveAndFlush(playerRiotAccount), previous, source);
@@ -206,14 +288,14 @@ public class PlayerRiotAccountSyncService {
 	// KR 주계정이 없으면 검증할 게 없어 조용히 통과. 존재하지 않는 Riot ID면 RiotApiException(404) 전파.
 	public void syncPlayerAccountNow(Player player) {
 		riotApiClient.assertConfigured();
-		extractPrimaryAccount(player).ifPresent(
-				candidate -> syncSinglePlayerAccount(player, candidate, PlayerRiotAccountChangeSource.ADMIN_UPDATE));
+		extractCandidates(player).stream().findFirst().ifPresent(first -> persistInNewTransaction(
+				player, resolve(first.riotId(), first.platform()), PlayerRiotAccountChangeSource.ADMIN_UPDATE));
 	}
 
-	// KR 계정을 최우선으로 고르되, 없으면 첫 유효 지역 계정(해외 선수 EUW/NA 등)을 그 플랫폼으로 추적한다.
-	private Optional<PrimaryAccountCandidate> extractPrimaryAccount(Player player) {
+	// 주 계정 후보. KR 계정 전부(목록 순서)이고, 없으면 첫 유효 지역 계정(해외 선수 EUW/NA 등) 하나다.
+	private List<PrimaryAccountCandidate> extractCandidates(Player player) {
 		if (player.getGameAccounts() == null || player.getGameAccounts().isBlank()) {
-			return Optional.empty();
+			return List.of();
 		}
 
 		try {
@@ -222,9 +304,10 @@ public class PlayerRiotAccountSyncService {
 					new TypeReference<List<Map<String, Object>>>() {
 					});
 			if (accounts == null || accounts.isEmpty()) {
-				return Optional.empty();
+				return List.of();
 			}
 
+			List<PrimaryAccountCandidate> krAccounts = new ArrayList<>();
 			String fallbackRegion = null;
 			String fallbackRiotId = null;
 			for (Map<String, Object> account : accounts) {
@@ -234,23 +317,25 @@ public class PlayerRiotAccountSyncService {
 					continue;
 				}
 				if (KR_PLATFORM.equalsIgnoreCase(region)) {
-					return Optional.of(new PrimaryAccountCandidate(KR_PLATFORM, riotId));
-				}
-				if (fallbackRiotId == null) {
+					krAccounts.add(new PrimaryAccountCandidate(KR_PLATFORM, riotId));
+				} else if (fallbackRiotId == null) {
 					fallbackRegion = region;
 					fallbackRiotId = riotId;
 				}
 			}
 
+			if (!krAccounts.isEmpty()) {
+				return krAccounts;
+			}
 			if (fallbackRiotId != null) {
 				String platform = RiotPlatform.toPlatform(fallbackRegion);
 				log.info("No KR account; tracking player={} on platform={}", player.getName(), platform);
-				return Optional.of(new PrimaryAccountCandidate(platform, fallbackRiotId));
+				return List.of(new PrimaryAccountCandidate(platform, fallbackRiotId));
 			}
-			return Optional.empty();
+			return List.of();
 		} catch (Exception e) {
 			log.warn("Failed to parse game accounts for player={}", player.getName(), e);
-			return Optional.empty();
+			return List.of();
 		}
 	}
 
@@ -259,5 +344,8 @@ public class PlayerRiotAccountSyncService {
 	}
 
 	private record PrimaryAccountCandidate(String platform, String riotId) {
+	}
+
+	private record ResolvedAccount(String riotId, String gameName, String tagLine, String platform, String puuid) {
 	}
 }

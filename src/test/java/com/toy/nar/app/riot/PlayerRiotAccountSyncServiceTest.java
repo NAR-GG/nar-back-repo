@@ -11,6 +11,8 @@ import com.toy.nar.domain.participant.repository.PlayerRiotAccountHistoryReposit
 import com.toy.nar.domain.participant.repository.PlayerRiotAccountRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -135,6 +138,175 @@ class PlayerRiotAccountSyncServiceTest {
 				.hasMessageContaining("RIOT_API_ENABLED=true")
 				.hasMessageContaining("RIOT_API_KEY");
 		verify(playerRepository, never()).findSoloRankSyncTargets(any());
+	}
+
+	// ── 주 계정 선택: 실제로 쓰는 계정만 고른다 ──
+
+	@Test
+	void 쵸비_목록_순서가_뒤바뀌어도_활동_중인_주_계정을_지킨다() {
+		PlayerRiotAccount current = tracked("Chovy", "main#KR1", "KR",
+				kr("dead#KR1") + "," + kr("main#KR1"), false);
+		active("puuid-main#KR1");
+
+		PlayerRiotAccountSyncResult result = sync();
+
+		assertKept(current, "main#KR1");
+		assertThat(result.skippedPlayers()).containsExactly("Chovy");
+	}
+
+	@Test
+	void 룰러_표시_티어가_높은_첫_줄이_죽은_계정이면_고르지_않는다() {
+		PlayerRiotAccount current = tracked("Ruler", "main#KR1", "KR",
+				"{\"region\":\"KR\",\"riotId\":\"dead#KR1\",\"tier\":\"Ch 1,149LP\"}", false);
+		active("puuid-main#KR1");
+
+		sync();
+
+		assertKept(current, "main#KR1");
+	}
+
+	@Test
+	void 이미_죽은_계정이_주_계정이면_목록에서_활동_중인_계정으로_옮긴다() {
+		PlayerRiotAccount current = tracked("Rich", "dead#KR1", "KR",
+				kr("dead#KR1") + "," + kr("dead2#KR1") + "," + kr("main#8686"), false);
+		active("puuid-main#8686");
+
+		PlayerRiotAccountSyncResult result = sync();
+
+		assertSaved(current, "main#8686");
+		assertThat(result.syncedCount()).isEqualTo(1);
+	}
+
+	@Test
+	void 첫_계정이_활동_중이면_목록을_따라_바꾼다() {
+		PlayerRiotAccount current = tracked("Scout", "old#KR1", "KR", kr("new#KR1") + "," + kr("old#KR1"), false);
+		active("puuid-new#KR1");
+		active("puuid-old#KR1");
+
+		sync();
+
+		assertSaved(current, "new#KR1");
+	}
+
+	@Test
+	void 후보가_전부_비활동이면_주_계정을_유지한다() {
+		PlayerRiotAccount current = tracked("Kanavi", "main#KR1", "KR",
+				kr("dead#KR1") + "," + kr("main#KR1") + "," + kr("dead2#KR1"), false);
+
+		sync();
+
+		assertKept(current, "main#KR1");
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {429, 500})
+	void 활동_조회가_실패하면_비활동으로_보지_않고_주_계정을_유지한다(int status) {
+		// 첫 계정(지금 주 계정)의 조회만 실패한다. 비활동으로 봤다면 활동 중인 other 로 넘어간다.
+		PlayerRiotAccount current = tracked("Chovy", "main#KR1", "KR", kr("main#KR1") + "," + kr("other#KR1"), false);
+		active("puuid-other#KR1");
+		when(riotApiClient.hasSoloRankMatchSince(eq("puuid-main#KR1"), any(), any()))
+				.thenThrow(new RiotApiException("failed", status));
+
+		PlayerRiotAccountSyncResult result = sync();
+
+		assertKept(current, "main#KR1");
+		assertThat(result.failedPlayers()).containsExactly("Chovy");
+	}
+
+	@Test
+	void 첫_Riot_ID_가_없어진_이름이면_활동_중인_주_계정을_지킨다() {
+		PlayerRiotAccount current = tracked("Viper", "main#KR1", "KR", kr("gone#KR1") + "," + kr("other#KR1"), false);
+		when(riotApiClient.resolveAccountByRiotId("gone", "KR1")).thenThrow(new RiotApiException("not found", 404));
+		active("puuid-main#KR1");
+		active("puuid-other#KR1");
+
+		sync();
+
+		assertKept(current, "main#KR1");
+	}
+
+	@Test
+	void 쉬는_중인_같은_계정의_닉네임_변경은_따라간다() {
+		PlayerRiotAccount current = tracked("Faker", "old#KR1", "KR", kr("renamed#KR1"), false);
+		when(riotApiClient.resolveAccountByRiotId("renamed", "KR1"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-old#KR1", "renamed", "KR1"));
+
+		sync();
+
+		assertThat(current.getRiotId()).isEqualTo("renamed#KR1");
+		assertThat(current.getPuuid()).isEqualTo("puuid-old#KR1");
+	}
+
+	@Test
+	void 잠긴_선수는_활동을_묻지_않고_첫_계정을_쓴다() {
+		PlayerRiotAccount current = tracked("Zeka", "old#KR1", "KR", kr("locked#KR1") + "," + kr("old#KR1"), true);
+
+		sync();
+
+		assertSaved(current, "locked#KR1");
+		verify(riotApiClient, never()).hasSoloRankMatchSince(any(), any(), any());
+	}
+
+	@Test
+	void KR_계정이_없는_해외_선수는_활동을_묻지_않고_첫_지역_계정을_쓴다() {
+		PlayerRiotAccount current = tracked("Caps", "old#EUW", "EUW1",
+				"{\"region\":\"EUW\",\"riotId\":\"new#EUW\"},{\"region\":\"NA\",\"riotId\":\"old#NA\"}", false);
+
+		sync();
+
+		assertSaved(current, "new#EUW");
+		assertThat(current.getPlatform()).isEqualTo("EUW1");
+		verify(riotApiClient, never()).hasSoloRankMatchSince(any(), any(), any());
+	}
+
+	private static String kr(String riotId) {
+		return "{\"region\":\"KR\",\"riotId\":\"" + riotId + "\"}";
+	}
+
+	/** 주 계정이 등록된 선수를 동기화 대상으로 만든다. Riot ID 는 "puuid-" + Riot ID 로 해석되고, 기본은 전부 비활동이다. */
+	private PlayerRiotAccount tracked(String name, String riotId, String platform, String accounts, boolean locked) {
+		Player player = Player.builder().name(name).build();
+		if (locked) {
+			player.overrideGameAccounts("[" + accounts + "]");
+		} else {
+			player.updateProfile(null, null, null, null, "[" + accounts + "]");
+		}
+		String[] parts = riotId.split("#");
+		PlayerRiotAccount current = PlayerRiotAccount.builder()
+				.player(player).riotId(riotId).gameName(parts[0]).tagLine(parts[1])
+				.platform(platform).puuid("puuid-" + riotId).primaryAccount(true).enabled(true)
+				.build();
+		when(playerRepository.findSoloRankSyncTargets("LCK")).thenReturn(List.of(player));
+		when(playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(any())).thenReturn(Optional.of(current));
+		when(playerRiotAccountRepository.saveAndFlush(any(PlayerRiotAccount.class)))
+				.thenAnswer(invocation -> invocation.getArgument(0));
+		when(playerRiotAccountHistoryRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+		when(riotApiClient.resolveAccountByRiotId(any(), any())).thenAnswer(invocation -> {
+			String gameName = invocation.getArgument(0);
+			String tagLine = invocation.getArgument(1);
+			return new RiotAccountResolveResponse("puuid-" + gameName + "#" + tagLine, gameName, tagLine);
+		});
+		return current;
+	}
+
+	private void active(String puuid) {
+		when(riotApiClient.hasSoloRankMatchSince(eq(puuid), any(), any())).thenReturn(true);
+	}
+
+	private PlayerRiotAccountSyncResult sync() {
+		return syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC);
+	}
+
+	private void assertKept(PlayerRiotAccount current, String riotId) {
+		assertThat(current.getRiotId()).isEqualTo(riotId);
+		assertThat(current.getPuuid()).isEqualTo("puuid-" + riotId);
+		verify(playerRiotAccountRepository, never()).saveAndFlush(any());
+	}
+
+	private void assertSaved(PlayerRiotAccount current, String riotId) {
+		assertThat(current.getRiotId()).isEqualTo(riotId);
+		assertThat(current.getPuuid()).isEqualTo("puuid-" + riotId);
+		verify(playerRiotAccountRepository).saveAndFlush(current);
 	}
 
 	private static final class NoOpTransactionManager implements PlatformTransactionManager {

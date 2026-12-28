@@ -32,6 +32,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -72,6 +73,8 @@ class PlayerRiotAccountHistoryTest {
 	void setUp() {
 		// H2 의 JSON 컬럼은 문자열을 JSON 문자열 리터럴로 감싸 돌려줘 계정 파싱이 안 된다(MySQL 은 원문 그대로).
 		jdbc.execute("ALTER TABLE players ALTER COLUMN game_accounts VARCHAR(4000)");
+		// 이 테스트는 이력만 본다. 계정 선택은 PlayerRiotAccountSyncServiceTest 가 본다.
+		when(riotApiClient.hasSoloRankMatchSince(any(), any(), any())).thenReturn(true);
 		riotAccount("suis", "kr7", "puuid-suis");
 		riotAccount("suis2", "kr7", "puuid-suis"); // 같은 계정, 닉만 변경
 		riotAccount("95190213del", "KR1", "puuid-dead");
