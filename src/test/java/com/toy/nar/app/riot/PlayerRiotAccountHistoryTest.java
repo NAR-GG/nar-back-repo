@@ -85,6 +85,8 @@ class PlayerRiotAccountHistoryTest {
 		riotAccount("95190213del", "KR1", "puuid-dead");
 		when(riotApiClient.resolveAccountByPuuid("puuid-suis"))
 				.thenReturn(new RiotAccountResolveResponse("puuid-suis", "suis", "kr7"));
+		when(riotApiClient.resolveAccountByPuuid("puuid-dead"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-dead", "95190213del", "KR1"));
 		zeka = playerRepository.save(Player.builder().name("Zeka").build());
 		adminService.attachSoloRankAccount(zeka.getId(), "suis#kr7", "KR", null);
 	}
@@ -173,8 +175,12 @@ class PlayerRiotAccountHistoryTest {
 			assertThat(account.getPuuid()).isEqualTo("puuid-suis");
 			assertThat(account.currentRiotId()).isEqualTo("renamed#0010");
 			assertThat(playerRepository.findById(zeka.getId()).orElseThrow().getGameAccounts()).contains("suis#kr7");
+			// 닉네임 변경은 바뀐 날 한 번만 남는다.
+			assertThat(historyRepository.count()).isEqualTo(2);
+			assertThat(latest().getPreviousRiotId()).isEqualTo("suis#kr7");
+			assertThat(latest().getNewRiotId()).isEqualTo("renamed#0010");
+			assertThat(latest().isPuuidChanged()).isFalse();
 		}
-		assertThat(historyRepository.count()).isEqualTo(1);
 
 		// 같은 이름이라도 관리자가 직접 넣으면 지금 그 이름을 쓰는 계정으로 바뀐다.
 		adminService.attachSoloRankAccount(zeka.getId(), "suis#kr7", "KR", null);

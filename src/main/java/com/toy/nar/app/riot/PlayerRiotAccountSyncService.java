@@ -63,12 +63,14 @@ public class PlayerRiotAccountSyncService {
 					continue;
 				}
 
-				Optional<ResolvedAccount> selected = selectPrimaryAccount(player, candidates);
-				if (selected.isEmpty()) {
+				PlayerRiotAccount current = playerRiotAccountRepository
+						.findByPlayerIdAndPrimaryAccountTrue(player.getId()).orElse(null);
+				String currentPuuid = current == null ? null : current.getPuuid();
+				Optional<ResolvedAccount> selected = selectPrimaryAccount(player, candidates, current);
+				if (selected.isEmpty() || !persistIfUnchanged(player, selected.get(), currentPuuid, source)) {
 					skippedPlayers.add(player.getName());
 					continue;
 				}
-				persistInNewTransaction(player, selected.get(), source);
 				syncedCount++;
 			} catch (IllegalArgumentException e) {
 				failedPlayers.add(player.getName());
@@ -97,10 +99,9 @@ public class PlayerRiotAccountSyncService {
 	 *
 	 * <p>Riot 조회 실패(429 포함)는 "활동 없음"이 아니다. 예외를 그대로 올려 이 선수를 건너뛰게 한다.
 	 */
-	private Optional<ResolvedAccount> selectPrimaryAccount(Player player, List<PrimaryAccountCandidate> candidates) {
+	private Optional<ResolvedAccount> selectPrimaryAccount(
+			Player player, List<PrimaryAccountCandidate> candidates, PlayerRiotAccount current) {
 		PrimaryAccountCandidate first = candidates.get(0);
-		PlayerRiotAccount current = playerRiotAccountRepository
-				.findByPlayerIdAndPrimaryAccountTrue(player.getId()).orElse(null);
 		if (current == null || player.isGameAccountsLocked() || !KR_PLATFORM.equals(first.platform())) {
 			// 관리자가 잠근 계정, KR 계정이 없는 해외 선수, 신규 선수는 활동을 따지지 않고 첫 계정을 쓴다.
 			return Optional.of(resolveCandidate(player, first, current));
@@ -143,11 +144,20 @@ public class PlayerRiotAccountSyncService {
 		return riotApiClient.hasSoloRankMatchSince(puuid, platform, Instant.now().minus(ACTIVITY_WINDOW));
 	}
 
-	/** 크롤링 목록에는 닉네임이 바뀌어 더는 없는 Riot ID 가 남는다. 404 만 empty 이고 나머지 실패는 그대로 올린다. */
+	/**
+	 * 주 계정으로 쓸 수 있는 후보만 돌려준다. 크롤링 목록에는 닉네임이 바뀌어 더는 없는 Riot ID 가 남고(404),
+	 * 이미 보조 계정이나 다른 선수로 등록된 계정은 puuid 유니크 제약 때문에 저장할 수 없다. 나머지 조회 실패는 그대로 올린다.
+	 */
 	private Optional<ResolvedAccount> resolveIfExists(
 			Player player, PrimaryAccountCandidate candidate, PlayerRiotAccount current) {
 		try {
-			return Optional.of(resolveCandidate(player, candidate, current));
+			ResolvedAccount resolved = resolveCandidate(player, candidate, current);
+			if (!Objects.equals(resolved.puuid(), current.getPuuid())
+					&& playerRiotAccountRepository.findByPuuid(resolved.puuid()).isPresent()) {
+				log.info("Skipping account registered elsewhere player={} riotId={}", player.getName(), resolved.riotId());
+				return Optional.empty();
+			}
+			return Optional.of(resolved);
 		} catch (RiotApiException e) {
 			if (e.getStatusCode() == 404) {
 				return Optional.empty();
@@ -157,7 +167,7 @@ public class PlayerRiotAccountSyncService {
 	}
 
 	/**
-	 * 후보가 지금 주 계정의 이름이면 이름으로 다시 찾지 않고 저장된 puuid 를 그대로 쓴다.
+	 * 후보가 이 선수의 계정에 붙었던 이름이면 이름으로 다시 찾지 않고 그때의 puuid 를 그대로 쓴다.
 	 *
 	 * <p>선수가 닉네임을 바꾸면 비게 된 옛 이름을 다른 사람이 가져갈 수 있다. 이름으로 다시 찾으면 그 사람 계정으로
 	 * 덮인다(Viper, 2026-12: 잠근 Blue#KR33 이 남의 계정이 됐다). 현재 이름은 puuid 로 물어 gameName·tagLine 에만
@@ -165,35 +175,77 @@ public class PlayerRiotAccountSyncService {
 	 */
 	private ResolvedAccount resolveCandidate(
 			Player player, PrimaryAccountCandidate candidate, PlayerRiotAccount current) {
-		String name = RiotIdParser.parse(candidate.riotId())
-				.map(RiotIdParser.ParsedRiotId::normalizedRiotId)
-				.orElse(null);
-		if (current == null || name == null
-				|| !(name.equalsIgnoreCase(current.getRiotId()) || name.equalsIgnoreCase(current.currentRiotId()))) {
+		RiotIdParser.ParsedRiotId parsed = RiotIdParser.parse(candidate.riotId()).orElse(null);
+		String knownPuuid = current == null || parsed == null
+				? null
+				: knownPuuid(player, parsed.normalizedRiotId(), current);
+		if (knownPuuid == null) {
 			return resolve(candidate.riotId(), candidate.platform());
 		}
 
-		String gameName = current.getGameName();
-		String tagLine = current.getTagLine();
+		boolean isCurrent = knownPuuid.equals(current.getPuuid());
+		String gameName = isCurrent ? current.getGameName() : parsed.gameName();
+		String tagLine = isCurrent ? current.getTagLine() : parsed.tagLine();
 		try {
-			RiotAccountResolveResponse latest = riotApiClient.resolveAccountByPuuid(current.getPuuid());
-			// Riot 은 이름 없는 계정에 빈 값을 준다. 컬럼이 NOT NULL 이라 그때는 저장된 이름을 둔다.
+			RiotAccountResolveResponse latest = riotApiClient.resolveAccountByPuuid(knownPuuid);
+			// Riot 은 이름 없는 계정에 빈 값을 준다. 컬럼이 NOT NULL 이라 그때는 아는 이름을 둔다.
 			if (latest.gameName() != null && !latest.gameName().isBlank()
 					&& latest.tagLine() != null && !latest.tagLine().isBlank()) {
 				gameName = latest.gameName();
 				tagLine = latest.tagLine();
 			}
 		} catch (RiotApiException e) {
-			if (e.getStatusCode() != 404) {
+			// 지금 주 계정은 404 여도 지킨다. 예전 계정이면 없는 후보다.
+			if (!isCurrent || e.getStatusCode() != 404) {
 				throw e;
 			}
 		}
-		if (!current.currentRiotId().equals(gameName + "#" + tagLine)) {
-			log.info("Tracked account renamed player={} {} -> {}#{}",
-					player.getName(), current.currentRiotId(), gameName, tagLine);
+		return new ResolvedAccount(parsed.normalizedRiotId(), gameName, tagLine,
+				RiotPlatform.toPlatform(candidate.platform()), knownPuuid);
+	}
+
+	/**
+	 * 이 선수의 계정에 {@code name} 이 붙어 있었으면 그 puuid. 지금 주 계정에 붙었던 이름이면 언제나 지금 주 계정이다.
+	 *
+	 * <p>다른 puuid 에 붙었던 이름을 지금 주 계정으로 치면 안 된다. 선수가 예전에 쓰던 본인 계정으로 돌아가는 길이 막힌다.
+	 */
+	private String knownPuuid(Player player, String name, PlayerRiotAccount current) {
+		if (name.equalsIgnoreCase(current.getRiotId()) || name.equalsIgnoreCase(current.currentRiotId())) {
+			return current.getPuuid();
 		}
-		return new ResolvedAccount(
-				name, gameName, tagLine, RiotPlatform.toPlatform(candidate.platform()), current.getPuuid());
+		String latest = null;
+		for (PlayerRiotAccountHistory history : playerRiotAccountHistoryRepository.findByPlayerIdOrderByIdDesc(player.getId())) {
+			if (history.links(name, current.getPuuid())) {
+				return current.getPuuid();
+			}
+			if (latest == null) {
+				latest = history.puuidOf(name);
+			}
+		}
+		return latest;
+	}
+
+	/**
+	 * 고를 때 본 주 계정이 그대로일 때만 저장한다. 고르는 동안 Riot 을 여러 번 부르므로 그 사이 어드민이 계정을
+	 * 바꿀 수 있고, 그대로 저장하면 어드민 변경을 되돌린다.
+	 *
+	 * @return 저장했으면 true
+	 */
+	private boolean persistIfUnchanged(
+			Player player, ResolvedAccount resolved, String expectedPuuid, PlayerRiotAccountChangeSource source) {
+		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+		transactionTemplate.setPropagationBehavior(PROPAGATION_REQUIRES_NEW);
+		return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+			String puuid = playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(player.getId())
+					.map(PlayerRiotAccount::getPuuid)
+					.orElse(null);
+			if (!Objects.equals(puuid, expectedPuuid)) {
+				log.info("Primary account changed during sync; keeping it player={}", player.getName());
+				return false;
+			}
+			persist(player, resolved, source);
+			return true;
+		}));
 	}
 
 	private void persistInNewTransaction(
@@ -229,6 +281,8 @@ public class PlayerRiotAccountSyncService {
 		Optional<PlayerRiotAccount> existing =
 				playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(player.getId());
 		PlayerRiotAccountHistory.Identity previous = existing.map(PlayerRiotAccountHistory.Identity::of).orElse(null);
+		PlayerRiotAccountHistory.Identity previousName =
+				existing.map(PlayerRiotAccountHistory.Identity::ofCurrentName).orElse(null);
 		PlayerRiotAccount playerRiotAccount = existing
 				.orElseGet(() -> PlayerRiotAccount.builder()
 						.player(player)
@@ -251,7 +305,26 @@ public class PlayerRiotAccountSyncService {
 				resolved.puuid());
 		playerRiotAccount.markPrimaryAccount(true);
 		playerRiotAccount.setEnabled(true);
-		recordChange(playerRiotAccountRepository.saveAndFlush(playerRiotAccount), previous, source);
+		PlayerRiotAccount saved = playerRiotAccountRepository.saveAndFlush(playerRiotAccount);
+		recordChange(saved, previous, source);
+		recordRename(saved, previousName, source);
+	}
+
+	// 현재 이름이 목록의 이름(riot_id)과 다르면 처음 본 날 한 번 남긴다. riot_id 에 한 번도 안 적힌 이름도 나중에 이 선수 것으로 알아보려는 것이다.
+	private void recordRename(
+			PlayerRiotAccount account,
+			PlayerRiotAccountHistory.Identity previousName,
+			PlayerRiotAccountChangeSource source) {
+		PlayerRiotAccountHistory.Identity currentName = PlayerRiotAccountHistory.Identity.ofCurrentName(account);
+		PlayerRiotAccountHistory.Identity before =
+				previousName != null && previousName.puuid().equals(currentName.puuid())
+						? previousName
+						: PlayerRiotAccountHistory.Identity.of(account);
+		if (before.riotId().equalsIgnoreCase(currentName.riotId())
+				|| currentName.riotId().equalsIgnoreCase(account.getRiotId())) {
+			return;
+		}
+		saveHistory(account, new PlayerRiotAccountHistory(account, before, currentName, source, LocalDateTime.now()));
 	}
 
 	// 식별자(riot_id·platform·puuid)가 실제로 바뀌었거나 행이 새로 생겼을 때만 이력을 남긴다.
@@ -263,12 +336,15 @@ public class PlayerRiotAccountSyncService {
 		if (PlayerRiotAccountHistory.Identity.of(account).equals(previous)) {
 			return;
 		}
-		PlayerRiotAccountHistory history = playerRiotAccountHistoryRepository.saveAndFlush(
-				new PlayerRiotAccountHistory(account, previous, source, LocalDateTime.now()));
+		saveHistory(account, new PlayerRiotAccountHistory(account, previous, source, LocalDateTime.now()));
+	}
+
+	private void saveHistory(PlayerRiotAccount account, PlayerRiotAccountHistory change) {
+		PlayerRiotAccountHistory history = playerRiotAccountHistoryRepository.saveAndFlush(change);
 		String type = history.isCreated() ? "CREATED" : history.isPuuidChanged() ? "PUUID_CHANGED" : "UPDATED";
 		log.info("[riot-account-change] type={} source={} player={}({}) accountId={} primary={} "
 						+ "riotId={} -> {} platform={} -> {} puuid={} -> {}",
-				type, source, account.getPlayer().getName(), history.getPlayerId(), history.getPlayerRiotAccountId(),
+				type, history.getSource(), account.getPlayer().getName(), history.getPlayerId(), history.getPlayerRiotAccountId(),
 				history.isPrimaryAccount(),
 				history.getPreviousRiotId(), history.getNewRiotId(),
 				history.getPreviousPlatform(), history.getNewPlatform(),
