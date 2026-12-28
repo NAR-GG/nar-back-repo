@@ -145,7 +145,7 @@ public class PlayerSoloRankMatchFallbackService {
 
 		notificationService.sendPlayerGameNotification(
 				account.getPlayer().getName(),
-				account.getRiotId(),
+				account.currentRiotId(),
 				account.getGameName(),
 				account.getTagLine(),
 				gameId,

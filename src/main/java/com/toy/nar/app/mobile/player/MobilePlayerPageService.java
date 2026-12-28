@@ -416,7 +416,7 @@ public class MobilePlayerPageService {
 		List<Map<String, Object>> crawled = crawledAccounts(playerId);
 		return accountRepository.findByPlayerIdAndEnabledTrueOrderByPrimaryAccountDesc(playerId).stream()
 				.map(account -> new PlayerSoloRankResponse.Account(account.getPlatform(),
-						region(account.getPlatform()), account.getRiotId(), tier(account, crawled),
+						region(account.getPlatform()), account.currentRiotId(), tier(account, crawled),
 						isLive(account, now)))
 				.toList();
 	}

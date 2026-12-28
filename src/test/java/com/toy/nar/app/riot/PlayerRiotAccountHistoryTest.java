@@ -78,6 +78,8 @@ class PlayerRiotAccountHistoryTest {
 		riotAccount("suis", "kr7", "puuid-suis");
 		riotAccount("suis2", "kr7", "puuid-suis"); // 같은 계정, 닉만 변경
 		riotAccount("95190213del", "KR1", "puuid-dead");
+		when(riotApiClient.resolveAccountByPuuid("puuid-suis"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-suis", "suis", "kr7"));
 		zeka = playerRepository.save(Player.builder().name("Zeka").build());
 		adminService.attachSoloRankAccount(zeka.getId(), "suis#kr7", "KR", null);
 	}
@@ -144,10 +146,39 @@ class PlayerRiotAccountHistoryTest {
 
 	@Test
 	void 값이_같으면_매일_돌아도_남지_않는다() {
-		syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC);
-		syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC);
+		assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).syncedCount()).isEqualTo(1);
+		assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).syncedCount()).isEqualTo(1);
 
 		assertThat(historyRepository.count()).isEqualTo(1); // setUp 의 신규 생성뿐
+	}
+
+	@Test
+	void 잠근_선수의_옛_이름을_남이_가져가도_이틀_내내_지키고_어드민_수정은_바로_바뀐다() {
+		riotAccount("suis", "kr7", "puuid-squatter");
+		when(riotApiClient.resolveAccountByPuuid("puuid-suis"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-suis", "renamed", "0010"));
+
+		for (int day = 1; day <= 2; day++) {
+			assertThat(syncService.syncPrimaryAccounts(PlayerRiotAccountChangeSource.DAILY_SYNC).syncedCount())
+					.isEqualTo(1);
+			PlayerRiotAccount account = primary();
+			assertThat(account.getPuuid()).isEqualTo("puuid-suis");
+			assertThat(account.currentRiotId()).isEqualTo("renamed#0010");
+			assertThat(playerRepository.findById(zeka.getId()).orElseThrow().getGameAccounts()).contains("suis#kr7");
+		}
+		assertThat(historyRepository.count()).isEqualTo(1);
+
+		// 같은 이름이라도 관리자가 직접 넣으면 지금 그 이름을 쓰는 계정으로 바뀐다.
+		adminService.attachSoloRankAccount(zeka.getId(), "suis#kr7", "KR", null);
+		assertThat(primary().getPuuid()).isEqualTo("puuid-squatter");
+
+		adminService.update(zeka.getId(), null, null, null, null, null,
+				List.of(new GameAccountEntry("KR", "95190213del#KR1", null)));
+		assertThat(primary().getPuuid()).isEqualTo("puuid-dead");
+	}
+
+	private PlayerRiotAccount primary() {
+		return accountRepository.findByPlayerIdAndPrimaryAccountTrue(zeka.getId()).orElseThrow();
 	}
 
 	@Test

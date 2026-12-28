@@ -45,6 +45,15 @@ public class RiotApiClient {
 		return getRequired(uri, RiotAccountResolveResponse.class, "Riot account resolve failed");
 	}
 
+	/** puuid 의 현재 Riot ID. 이름은 바뀌고 다른 사람이 가져갈 수도 있지만 puuid 는 계정에 고정이다. */
+	public RiotAccountResolveResponse resolveAccountByPuuid(String puuid) {
+		ensureConfigured();
+		URI uri = URI.create(riotApiProperties.getRegionalBaseUrl()
+				+ "/riot/account/v1/accounts/by-puuid/"
+				+ encodePathSegment(puuid));
+		return getRequired(uri, RiotAccountResolveResponse.class, "Riot account resolve by puuid failed");
+	}
+
 	/**
 	 * 플랫폼별 소환사 조회. 해당 플랫폼에 계정이 없으면 404 → empty.
 	 * PUUID 해석(account-v1)은 글로벌이라 지역 무관이지만 소환사 정보는 플랫폼 호스트로 물어야 한다.

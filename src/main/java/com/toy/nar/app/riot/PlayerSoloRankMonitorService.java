@@ -144,7 +144,7 @@ public class PlayerSoloRankMonitorService {
 					String queueDisplayName = resolveQueueDisplayName(currentGame.gameQueueConfigId());
 					notificationService.sendPlayerGameNotification(
 							account.getPlayer().getName(),
-							account.getRiotId(),
+							account.currentRiotId(),
 							account.getGameName(),
 							account.getTagLine(),
 							currentGameId,

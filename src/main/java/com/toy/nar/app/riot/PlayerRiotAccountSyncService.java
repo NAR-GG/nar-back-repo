@@ -99,16 +99,14 @@ public class PlayerRiotAccountSyncService {
 	 */
 	private Optional<ResolvedAccount> selectPrimaryAccount(Player player, List<PrimaryAccountCandidate> candidates) {
 		PrimaryAccountCandidate first = candidates.get(0);
-		Optional<PlayerRiotAccount> currentOptional = player.isGameAccountsLocked() || !KR_PLATFORM.equals(first.platform())
-				? Optional.empty()
-				: playerRiotAccountRepository.findByPlayerIdAndPrimaryAccountTrue(player.getId());
-		if (currentOptional.isEmpty()) {
+		PlayerRiotAccount current = playerRiotAccountRepository
+				.findByPlayerIdAndPrimaryAccountTrue(player.getId()).orElse(null);
+		if (current == null || player.isGameAccountsLocked() || !KR_PLATFORM.equals(first.platform())) {
 			// 관리자가 잠근 계정, KR 계정이 없는 해외 선수, 신규 선수는 활동을 따지지 않고 첫 계정을 쓴다.
-			return Optional.of(resolve(first.riotId(), first.platform()));
+			return Optional.of(resolveCandidate(first, current));
 		}
 
-		PlayerRiotAccount current = currentOptional.get();
-		Optional<ResolvedAccount> firstResolved = resolveIfExists(first);
+		Optional<ResolvedAccount> firstResolved = resolveIfExists(first, current);
 		if (firstResolved.isPresent() && hasRecentSoloRank(firstResolved.get().puuid(), first.platform())) {
 			return firstResolved;
 		}
@@ -125,7 +123,7 @@ public class PlayerRiotAccountSyncService {
 			if (RiotIdParser.parse(candidate.riotId()).isEmpty()) {
 				continue;
 			}
-			Optional<ResolvedAccount> resolved = resolveIfExists(candidate);
+			Optional<ResolvedAccount> resolved = resolveIfExists(candidate, current);
 			// 지금 주 계정은 위에서 이미 활동 없음으로 확인했다.
 			if (resolved.isPresent()
 					&& !Objects.equals(resolved.get().puuid(), current.getPuuid())
@@ -146,15 +144,54 @@ public class PlayerRiotAccountSyncService {
 	}
 
 	/** 크롤링 목록에는 닉네임이 바뀌어 더는 없는 Riot ID 가 남는다. 404 만 empty 이고 나머지 실패는 그대로 올린다. */
-	private Optional<ResolvedAccount> resolveIfExists(PrimaryAccountCandidate candidate) {
+	private Optional<ResolvedAccount> resolveIfExists(PrimaryAccountCandidate candidate, PlayerRiotAccount current) {
 		try {
-			return Optional.of(resolve(candidate.riotId(), candidate.platform()));
+			return Optional.of(resolveCandidate(candidate, current));
 		} catch (RiotApiException e) {
 			if (e.getStatusCode() == 404) {
 				return Optional.empty();
 			}
 			throw e;
 		}
+	}
+
+	/**
+	 * 후보가 지금 주 계정의 이름이면 이름으로 다시 찾지 않고 저장된 puuid 를 그대로 쓴다.
+	 *
+	 * <p>선수가 닉네임을 바꾸면 비게 된 옛 이름을 다른 사람이 가져갈 수 있다. 이름으로 다시 찾으면 그 사람 계정으로
+	 * 덮인다(Viper, 2026-12: 잠근 Blue#KR33 이 남의 계정이 됐다). 현재 이름은 puuid 로 물어 gameName·tagLine 에만
+	 * 적는다. riotId 는 목록에 적힌 이름 그대로 둬야 다음 날에도 같은 계정으로 알아본다.
+	 */
+	private ResolvedAccount resolveCandidate(PrimaryAccountCandidate candidate, PlayerRiotAccount current) {
+		String name = RiotIdParser.parse(candidate.riotId())
+				.map(RiotIdParser.ParsedRiotId::normalizedRiotId)
+				.orElse(null);
+		if (current == null || name == null
+				|| !(name.equalsIgnoreCase(current.getRiotId()) || name.equalsIgnoreCase(current.currentRiotId()))) {
+			return resolve(candidate.riotId(), candidate.platform());
+		}
+
+		String gameName = current.getGameName();
+		String tagLine = current.getTagLine();
+		try {
+			RiotAccountResolveResponse latest = riotApiClient.resolveAccountByPuuid(current.getPuuid());
+			// Riot 은 이름 없는 계정에 빈 값을 준다. 컬럼이 NOT NULL 이라 그때는 저장된 이름을 둔다.
+			if (latest.gameName() != null && !latest.gameName().isBlank()
+					&& latest.tagLine() != null && !latest.tagLine().isBlank()) {
+				gameName = latest.gameName();
+				tagLine = latest.tagLine();
+			}
+		} catch (RiotApiException e) {
+			if (e.getStatusCode() != 404) {
+				throw e;
+			}
+		}
+		if (!current.currentRiotId().equals(gameName + "#" + tagLine)) {
+			log.info("Tracked account renamed player={} {} -> {}#{}",
+					current.getPlayer().getName(), current.currentRiotId(), gameName, tagLine);
+		}
+		return new ResolvedAccount(
+				name, gameName, tagLine, RiotPlatform.toPlatform(candidate.platform()), current.getPuuid());
 	}
 
 	private void persistInNewTransaction(

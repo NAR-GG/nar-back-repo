@@ -259,6 +259,72 @@ class PlayerRiotAccountSyncServiceTest {
 		verify(riotApiClient, never()).hasSoloRankMatchSince(any(), any(), any());
 	}
 
+	// ── 닉네임 변경: 옛 이름을 남이 가져가도 저장된 puuid 를 지킨다 ──
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void 바이퍼_옛_이름을_활동_중인_남이_가져가도_이틀_내내_지킨다(boolean locked) {
+		PlayerRiotAccount current = tracked("Viper", "Blue#KR33", "KR", kr("Blue#KR33"), locked);
+		renamedAndSquatted();
+
+		for (int day = 1; day <= 2; day++) {
+			assertThat(sync().syncedCount()).isEqualTo(1);
+			assertThat(current.getPuuid()).isEqualTo("puuid-Blue#KR33");
+			assertThat(current.currentRiotId()).isEqualTo("KRX Viper#0010");
+			assertThat(current.getRiotId()).isEqualTo("Blue#KR33");
+		}
+
+		// 목록이 새 이름으로 갱신돼도 같은 계정이다.
+		current.getPlayer().overrideGameAccounts("[" + kr("KRX Viper#0010") + "]");
+		sync();
+		assertThat(current.getPuuid()).isEqualTo("puuid-Blue#KR33");
+		assertThat(current.getRiotId()).isEqualTo("KRX Viper#0010");
+	}
+
+	@Test
+	void 옛_이름이_목록_뒤쪽에_있어도_남의_계정으로_옮기지_않는다() {
+		PlayerRiotAccount current = tracked("Viper", "Blue#KR33", "KR", kr("dead#KR1") + "," + kr("Blue#KR33"), false);
+		renamedAndSquatted();
+
+		sync();
+
+		assertKept(current, "Blue#KR33");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void 이름과_계정이_404_여도_저장된_계정을_유지한다(boolean locked) {
+		PlayerRiotAccount current = tracked("Viper", "Blue#KR33", "KR", kr("Blue#KR33"), locked);
+		when(riotApiClient.resolveAccountByRiotId("Blue", "KR33")).thenThrow(new RiotApiException("not found", 404));
+		when(riotApiClient.resolveAccountByPuuid("puuid-Blue#KR33")).thenThrow(new RiotApiException("not found", 404));
+
+		assertThat(sync().failedPlayers()).isEmpty();
+
+		assertSaved(current, "Blue#KR33");
+		assertThat(current.currentRiotId()).isEqualTo("Blue#KR33");
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {429, 500})
+	void 현재_이름_조회가_실패하면_아무것도_바꾸지_않는다(int status) {
+		PlayerRiotAccount current = tracked("Viper", "Blue#KR33", "KR", kr("Blue#KR33"), true);
+		when(riotApiClient.resolveAccountByPuuid("puuid-Blue#KR33")).thenThrow(new RiotApiException("failed", status));
+
+		assertThat(sync().failedPlayers()).containsExactly("Viper");
+
+		assertKept(current, "Blue#KR33");
+	}
+
+	/** 선수는 KRX Viper#0010 으로 바꿨고, 비게 된 Blue#KR33 은 활동 중인 다른 사람이 쓴다. */
+	private void renamedAndSquatted() {
+		when(riotApiClient.resolveAccountByPuuid("puuid-Blue#KR33"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-Blue#KR33", "KRX Viper", "0010"));
+		when(riotApiClient.resolveAccountByRiotId("Blue", "KR33"))
+				.thenReturn(new RiotAccountResolveResponse("puuid-squatter", "Blue", "KR33"));
+		active("puuid-Blue#KR33");
+		active("puuid-squatter");
+	}
+
 	private static String kr(String riotId) {
 		return "{\"region\":\"KR\",\"riotId\":\"" + riotId + "\"}";
 	}
@@ -285,6 +351,11 @@ class PlayerRiotAccountSyncServiceTest {
 			String gameName = invocation.getArgument(0);
 			String tagLine = invocation.getArgument(1);
 			return new RiotAccountResolveResponse("puuid-" + gameName + "#" + tagLine, gameName, tagLine);
+		});
+		when(riotApiClient.resolveAccountByPuuid(any())).thenAnswer(invocation -> {
+			String puuid = invocation.getArgument(0);
+			String[] name = puuid.substring("puuid-".length()).split("#");
+			return new RiotAccountResolveResponse(puuid, name[0], name[1]);
 		});
 		return current;
 	}
