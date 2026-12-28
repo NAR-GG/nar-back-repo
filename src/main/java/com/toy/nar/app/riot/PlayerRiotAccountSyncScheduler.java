@@ -2,6 +2,7 @@ package com.toy.nar.app.riot;
 
 import com.toy.nar.app.monitor.SchedulerAlertService;
 import com.toy.nar.app.riot.dto.PlayerRiotAccountSyncResult;
+import com.toy.nar.domain.participant.entity.PlayerRiotAccountChangeSource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,7 +30,8 @@ public class PlayerRiotAccountSyncScheduler {
 		log.info("Starting scheduled riot primary account sync...");
 		long startTime = System.currentTimeMillis();
 		try {
-			PlayerRiotAccountSyncResult result = playerRiotAccountSyncService.syncPrimaryAccounts();
+			PlayerRiotAccountSyncResult result = playerRiotAccountSyncService.syncPrimaryAccounts(
+					PlayerRiotAccountChangeSource.DAILY_SYNC);
 			long elapsed = System.currentTimeMillis() - startTime;
 			schedulerAlertService.recordSuccess(
 					"PLAYER_RIOT_ACCOUNT_SYNC",

@@ -13,6 +13,7 @@ import com.toy.nar.app.riot.dto.PlayerRiotAlertCheckRequest;
 import com.toy.nar.app.riot.dto.PlayerRiotAlertCheckResult;
 import com.toy.nar.app.riot.dto.PlayerRiotAccountSyncResult;
 import com.toy.nar.app.riot.dto.PlayerSoloRankMonitorResult;
+import com.toy.nar.domain.participant.entity.PlayerRiotAccountChangeSource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -74,7 +75,8 @@ public class PlayerController {
 	@Operation(summary = "LCK 선수 주 계정 Riot 식별자 동기화", description = "KR 주 계정의 riotId를 기준으로 puuid를 조회해 추적 테이블에 저장합니다.")
 	@PostMapping("/riot/sync-primary-accounts")
 	public ResponseEntity<PlayerRiotAccountSyncResult> syncPrimaryRiotAccounts() {
-		PlayerRiotAccountSyncResult result = playerRiotAccountSyncService.syncPrimaryAccounts();
+		PlayerRiotAccountSyncResult result = playerRiotAccountSyncService.syncPrimaryAccounts(
+				PlayerRiotAccountChangeSource.MANUAL_SYNC);
 		return ResponseEntity.ok(result);
 	}
 
