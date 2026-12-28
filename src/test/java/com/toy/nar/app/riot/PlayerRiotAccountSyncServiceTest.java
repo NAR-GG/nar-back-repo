@@ -354,8 +354,8 @@ class PlayerRiotAccountSyncServiceTest {
 		});
 		when(riotApiClient.resolveAccountByPuuid(any())).thenAnswer(invocation -> {
 			String puuid = invocation.getArgument(0);
-			String[] name = puuid.substring("puuid-".length()).split("#");
-			return new RiotAccountResolveResponse(puuid, name[0], name[1]);
+			String[] stored = puuid.substring("puuid-".length()).split("#");
+			return new RiotAccountResolveResponse(puuid, stored[0], stored[1]);
 		});
 		return current;
 	}
