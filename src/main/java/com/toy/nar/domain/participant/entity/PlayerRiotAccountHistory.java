@@ -69,6 +69,16 @@ public class PlayerRiotAccountHistory {
 			Identity previous,
 			PlayerRiotAccountChangeSource source,
 			LocalDateTime changedAt) {
+		this(account, previous, Identity.of(account), source, changedAt);
+	}
+
+	/** @param current 바뀐 뒤 식별자. 닉네임만 바뀐 기록은 riot_id 컬럼이 아니라 현재 이름을 담는다. */
+	public PlayerRiotAccountHistory(
+			PlayerRiotAccount account,
+			Identity previous,
+			Identity current,
+			PlayerRiotAccountChangeSource source,
+			LocalDateTime changedAt) {
 		this.playerId = account.getPlayer().getId();
 		this.playerRiotAccountId = account.getId();
 		if (previous != null) {
@@ -76,9 +86,9 @@ public class PlayerRiotAccountHistory {
 			this.previousPlatform = previous.platform();
 			this.previousPuuid = previous.puuid();
 		}
-		this.newRiotId = account.getRiotId();
-		this.newPlatform = account.getPlatform();
-		this.newPuuid = account.getPuuid();
+		this.newRiotId = current.riotId();
+		this.newPlatform = current.platform();
+		this.newPuuid = current.puuid();
 		this.primaryAccount = account.isPrimaryAccount();
 		this.source = Objects.requireNonNull(source, "source must not be null");
 		this.changedAt = changedAt;
@@ -93,10 +103,29 @@ public class PlayerRiotAccountHistory {
 		return !isCreated() && !previousPuuid.equals(newPuuid);
 	}
 
+	/** 이 기록의 전후 어느 쪽에서든 {@code riotId} 라는 이름이 {@code puuid} 에 붙어 있었는지. */
+	public boolean links(String riotId, String puuid) {
+		return riotId.equalsIgnoreCase(newRiotId) && puuid.equals(newPuuid)
+				|| riotId.equalsIgnoreCase(previousRiotId) && puuid.equals(previousPuuid);
+	}
+
+	/** 이 기록에서 {@code riotId} 라는 이름이 붙어 있던 puuid. 없으면 null, 전후 모두 같은 이름이면 바뀐 뒤 값. */
+	public String puuidOf(String riotId) {
+		if (riotId.equalsIgnoreCase(newRiotId)) {
+			return newPuuid;
+		}
+		return riotId.equalsIgnoreCase(previousRiotId) ? previousPuuid : null;
+	}
+
 	/** 이력을 남길지 가르는 값. 셋 중 하나라도 다르면 바뀐 것이다. */
 	public record Identity(String riotId, String platform, String puuid) {
 		public static Identity of(PlayerRiotAccount account) {
 			return new Identity(account.getRiotId(), account.getPlatform(), account.getPuuid());
+		}
+
+		/** 표시용 현재 이름으로 본 식별자. */
+		public static Identity ofCurrentName(PlayerRiotAccount account) {
+			return new Identity(account.currentRiotId(), account.getPlatform(), account.getPuuid());
 		}
 	}
 }

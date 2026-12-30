@@ -67,7 +67,7 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 	// OR-EXISTS라 semijoin이 안 되지만, 하루 1회 배치이고 대상 수가 적어 성능 영향 없다.
 	// ⚠️ 계정 서브쿼리에 자격 조건(enabled=true, primaryAccount=true, platform='KR') 필수.
 	//    조건 없으면 비활성(enabled=false) 계정 보유자도 포함되어
-	//    sync가 extractPrimaryKrAccount로 재해석 후 enabled=true 로 되돌리는 버그 발생.
+	//    sync가 계정을 재해석한 뒤 enabled=true 로 되돌리는 버그 발생.
 	@Query("""
 			SELECT DISTINCT p FROM Player p
 			WHERE EXISTS (SELECT 1 FROM GameParticipant gp

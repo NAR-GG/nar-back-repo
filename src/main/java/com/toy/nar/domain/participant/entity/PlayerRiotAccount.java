@@ -149,6 +149,14 @@ public class PlayerRiotAccount {
 		this.puuid = Objects.requireNonNull(puuid, "puuid must not be null");
 	}
 
+	/**
+	 * 지금 쓰는 Riot ID(표시용). {@code riotId} 는 등록할 때의 문자열이라 닉네임이 바뀌어도 옛 이름으로 남는다 —
+	 * 동기화가 계정 목록의 옛 이름을 이 계정으로 알아보는 열쇠다.
+	 */
+	public String currentRiotId() {
+		return gameName + "#" + tagLine;
+	}
+
 	public void markPrimaryAccount(boolean primaryAccount) {
 		this.primaryAccount = primaryAccount;
 	}

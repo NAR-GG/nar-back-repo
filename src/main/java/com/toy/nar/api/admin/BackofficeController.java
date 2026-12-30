@@ -586,7 +586,7 @@ public class BackofficeController {
     public record RiotAccountRow(Long id, Long playerId, String riotId, String platform,
                                  boolean primaryAccount, boolean enabled) {
         static RiotAccountRow from(PlayerRiotAccount a) {
-            return new RiotAccountRow(a.getId(), a.getPlayer().getId(), a.getRiotId(), a.getPlatform(),
+            return new RiotAccountRow(a.getId(), a.getPlayer().getId(), a.currentRiotId(), a.getPlatform(),
                     a.isPrimaryAccount(), a.isEnabled());
         }
     }

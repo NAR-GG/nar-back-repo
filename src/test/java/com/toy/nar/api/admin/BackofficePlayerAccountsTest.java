@@ -39,8 +39,9 @@ class BackofficePlayerAccountsTest {
 	}
 
 	private static PlayerRiotAccount account(Long id, Player p, String riotId, boolean primary, boolean enabled) {
+		String[] name = riotId.split("#");
 		PlayerRiotAccount a = PlayerRiotAccount.builder()
-				.player(p).riotId(riotId).gameName("g").tagLine("t").platform("KR").puuid("puuid-" + id)
+				.player(p).riotId(riotId).gameName(name[0]).tagLine(name[1]).platform("KR").puuid("puuid-" + id)
 				.primaryAccount(primary).enabled(enabled).build();
 		ReflectionTestUtils.setField(a, "id", id);
 		return a;
