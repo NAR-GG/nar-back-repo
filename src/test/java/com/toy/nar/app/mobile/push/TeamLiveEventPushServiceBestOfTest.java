@@ -1,5 +1,8 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
+import java.util.Map;
 import com.toy.nar.app.lolesports.NaverEsportsScoreClient;
 import com.toy.nar.app.lolesports.WorldsService;
 import com.toy.nar.app.lolesports.repository.LeagueMatch;
@@ -165,5 +168,30 @@ class TeamLiveEventPushServiceBestOfTest {
 		service.notifyMatchEvent("SET_START", "m1", 4, null, null, "OK저축은행 브리온", "DN SOOPers");
 
 		assertThat(captureSentMessage().data()).containsEntry("bestOf", "5");
+	}
+
+	@Test
+	@DisplayName("세트 알림은 영어·베트남어 문구를 함께 싣는다")
+	void carriesTranslations() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(3, 1, 1)));
+
+		service.notifyMatchEvent("SET_END", "m1", 2, null, null, "BRO", "DNS");
+
+		assertThat(captureSentMessage().translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("BRO vs DNS Game 2 ended", "OK저축은행 브리온 1 vs 1 DN SOOPers · Game 2 ended"),
+				AppLanguage.VI, new LocalizedText("BRO vs DNS: Ván 2 đã kết thúc", 
+						"OK저축은행 브리온 1 vs 1 DN SOOPers · Ván 2 đã kết thúc")));
+	}
+
+	@Test
+	@DisplayName("Bo1 시작은 베트남어로 Trận đấu 로 표기한다")
+	void bo1StartInVietnamese() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(1, 0, 0)));
+
+		service.notifyMatchEvent("SET_START", "m1", 1, null, null, "BRO", "DNS");
+
+		assertThat(captureSentMessage().translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("BRO vs DNS Match started", "BRO vs DNS · Match started"),
+				AppLanguage.VI, new LocalizedText("BRO vs DNS: Trận đấu đã bắt đầu", "BRO vs DNS · Trận đấu đã bắt đầu")));
 	}
 }

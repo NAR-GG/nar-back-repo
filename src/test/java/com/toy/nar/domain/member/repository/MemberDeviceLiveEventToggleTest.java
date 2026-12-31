@@ -118,6 +118,16 @@ class MemberDeviceLiveEventToggleTest {
 		assertThat(memberIdsOfTeam(10L, "LIVE_EVENT", null)).containsExactlyInAnyOrder(1L, 2L);
 	}
 
+	@Test
+	@DisplayName("토큰의 언어는 요청한 언어로 등록된 것만 돌려준다 — NULL(옛 등록)과 ko 는 빠진다")
+	void 토큰_언어_조회() {
+		exec("UPDATE member_device SET language = 'vi' WHERE id = 1");
+		exec("UPDATE member_device SET language = 'ko' WHERE id = 2");
+
+		assertThat(deviceRepository.findTokenLanguages(List.of("token-1", "token-2", "token-3"), List.of("en", "vi")))
+				.containsExactly(new DeviceTokenLanguage("token-1", "vi"));
+	}
+
 	private List<Long> memberIdsOf(String eventType, String eventSubType) {
 		return deviceRepository.findActiveDevicesBySubscribedMatchId(MATCH_ID, eventType, eventSubType)
 				.stream()

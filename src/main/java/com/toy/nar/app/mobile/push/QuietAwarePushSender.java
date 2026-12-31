@@ -1,12 +1,14 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,70 +69,72 @@ public class QuietAwarePushSender {
 	}
 
 	/**
-	 * 영어 문구가 있으면 영어 기기와 나머지를 갈라 두 번 보낸다. 결과는 하나로 합친다 —
+	 * 번역이 있으면 기기 언어별로 묶어 따로 보낸다. 결과는 하나로 합친다 —
 	 * 호출처는 토큰별 성공·무효를 보므로 어느 묶음에서 나왔는지 몰라도 된다.
 	 */
 	private MobilePushResult sendByLanguage(List<String> tokens, MobilePushMessage message) {
-		if (!message.hasEnglish()) {
+		if (message.translations().isEmpty()) {
 			return pushGateway.send(tokens, message);
 		}
-		Set<String> english;
+		Map<AppLanguage, List<String>> groups;
 		try {
-			english = new HashSet<>(deviceRepository.findEnglishTokens(tokens));
+			groups = groupByLanguage(tokens, message.translations().keySet());
 		} catch (Exception e) {
 			// 언어를 몰라도 알림은 나가야 한다(잠자기 조회 실패 = 전원 발송과 같은 원칙). 전원 한국어로.
-			log.warn("[push] 영어 기기 조회 실패 — 전원 한국어로 보낸다 tokens={}: {}", tokens.size(), e.getMessage());
+			log.warn("[push] 기기 언어 조회 실패 — 전원 한국어로 보낸다 tokens={}: {}", tokens.size(), e.getMessage());
 			return pushGateway.send(tokens, message);
 		}
-		if (english.isEmpty()) {
-			return pushGateway.send(tokens, message);
-		}
-		// 원래 순서를 지킨다(팬아웃 테스트·로그가 토큰 순서를 본다).
-		List<String> korean = tokens.stream().filter(t -> !english.contains(t)).toList();
-		List<String> englishTokens = tokens.stream().filter(english::contains).toList();
-		if (korean.isEmpty()) {
-			return pushGateway.send(englishTokens, message.english());
-		}
-		// 대다수인 한국어를 먼저 — 영어 묶음 왕복만큼 늦어지지 않게.
 		// 한 묶음이 예외로 끝나도 다른 묶음 결과는 살린다 — 통째로 던지면 호출처가 전원을 FAILED 로 남겨
-		// 이미 받은 쪽까지 재발송된다. 둘 다 실패할 때만 던진다(지금까지와 같은 실패 의미).
-		RuntimeException koError = null;
-		MobilePushResult ko;
-		try {
-			ko = pushGateway.send(korean, message);
-		} catch (RuntimeException e) {
-			koError = e;
-			ko = failed(korean);
-		}
-		MobilePushResult en;
-		try {
-			en = pushGateway.send(englishTokens, message.english());
-		} catch (RuntimeException e) {
-			if (koError != null) {
-				e.addSuppressed(koError);
-				throw e;
+		// 이미 받은 쪽까지 재발송된다. 전부 실패할 때만 던진다(묶음이 하나일 때와 같은 실패 의미).
+		List<MobilePushResult> results = new ArrayList<>();
+		RuntimeException error = null;
+		int failedGroups = 0;
+		for (Map.Entry<AppLanguage, List<String>> group : groups.entrySet()) {
+			List<String> groupTokens = group.getValue();
+			try {
+				results.add(pushGateway.send(groupTokens, message.in(group.getKey())));
+			} catch (RuntimeException e) {
+				log.warn("[push] {} 묶음 발송 실패 tokens={}: {}", group.getKey(), groupTokens.size(), e.getMessage());
+				if (error != null && error != e) {
+					e.addSuppressed(error);
+				}
+				error = e;
+				failedGroups++;
+				results.add(failed(groupTokens));
 			}
-			log.warn("[push] 영어 묶음 발송 실패 tokens={}: {}", englishTokens.size(), e.getMessage());
-			en = failed(englishTokens);
 		}
-		if (koError != null) {
-			log.warn("[push] 한국어 묶음 발송 실패 tokens={}: {}", korean.size(), koError.getMessage());
+		if (failedGroups == groups.size()) {
+			throw error;
 		}
+		return merge(results);
+	}
+
+	/**
+	 * 언어별 토큰 묶음(빈 묶음은 없다). 묶음 안에서는 원래 순서를 지킨다(팬아웃 테스트·로그가 토큰 순서를 본다).
+	 * 순서는 {@link AppLanguage} 선언순 — 대다수인 한국어가 먼저라 다른 묶음 왕복만큼 늦어지지 않는다.
+	 */
+	private Map<AppLanguage, List<String>> groupByLanguage(List<String> tokens, Set<AppLanguage> translated) {
+		Map<String, AppLanguage> languageByToken = new HashMap<>();
+		deviceRepository.findTokenLanguages(tokens, translated.stream().map(AppLanguage::code).toList())
+				.forEach(row -> languageByToken.put(row.token(), AppLanguage.fromCode(row.language())));
+		Map<AppLanguage, List<String>> groups = new EnumMap<>(AppLanguage.class);
+		for (String token : tokens) {
+			groups.computeIfAbsent(languageByToken.getOrDefault(token, AppLanguage.KO), key -> new ArrayList<>())
+					.add(token);
+		}
+		return groups;
+	}
+
+	private static MobilePushResult merge(List<MobilePushResult> results) {
 		return new MobilePushResult(
-				ko.successCount() + en.successCount(),
-				ko.failureCount() + en.failureCount(),
-				concat(ko.invalidTokens(), en.invalidTokens()),
-				concat(ko.successTokens(), en.successTokens()));
+				results.stream().mapToInt(MobilePushResult::successCount).sum(),
+				results.stream().mapToInt(MobilePushResult::failureCount).sum(),
+				results.stream().flatMap(result -> result.invalidTokens().stream()).toList(),
+				results.stream().flatMap(result -> result.successTokens().stream()).toList());
 	}
 
 	/** 예외로 끝난 묶음 — 성공 토큰 없이 전부 실패로 센다(무효 토큰 아님 — 비활성화하지 않는다). */
 	private static MobilePushResult failed(List<String> tokens) {
 		return new MobilePushResult(0, tokens.size(), List.of(), List.of());
-	}
-
-	private static List<String> concat(List<String> a, List<String> b) {
-		List<String> all = new ArrayList<>(a);
-		all.addAll(b);
-		return List.copyOf(all);
 	}
 }

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.toy.nar.app.data.source.NotificationService;
 import com.toy.nar.app.lolesports.live.entity.LiveGameObjectEvent;
 import com.toy.nar.app.lolesports.live.repository.LiveGameObjectEventRepository;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
@@ -380,11 +383,10 @@ public class LiveObjectEventRecorder {
 		// [FCM #21] LIVE_EVENT 푸시. live.notification.fcm.enabled 플래그로 게이트.
 		// 멱등 키 event_order 는 킬/오브젝트 충돌을 막기 위해 저장된 이벤트의 전역 id 를 쓴다.
 		if (teamLiveEventPushService.isEnabled() && isNotifiableLeague(activeGame.leagueName())) {
-			PushText text = new PushText(
-					objectEventTitle(activeGame, teamSide, eventType, eventSubType, valueAfter, false),
-					objectEventBody(activeGame, teamSide, eventType, valueAfter, opponentCurrentValue, false),
-					objectEventTitle(activeGame, teamSide, eventType, eventSubType, valueAfter, true),
-					objectEventBody(activeGame, teamSide, eventType, valueAfter, opponentCurrentValue, true));
+			PushText text = PushText.of(
+					language -> objectEventTitle(activeGame, teamSide, eventType, eventSubType, valueAfter, language),
+					language -> objectEventBody(
+							activeGame, teamSide, eventType, valueAfter, opponentCurrentValue, language));
 			long eventId = event.getId();
 			notifications.add(() -> fireLiveEventPush(activeGame, teamSide, eventType, text, eventId));
 		}
@@ -453,13 +455,11 @@ public class LiveObjectEventRecorder {
 		if (teamLiveEventPushService.isEnabled() && isNotifiableLeague(activeGame.leagueName())) {
 			String killerName = killer == null ? null : killer.summonerName();
 			String victimName = victim == null ? null : victim.summonerName();
-			PushText text = new PushText(
-					killEventTitle(activeGame, killerSide, firstBlood, killerName, victimName, teamKillsAfter, false),
-					killEventBody(activeGame, killerSide, firstBlood, killerName, victimName,
-							teamKillsAfter, opponentKillsCurrent, false),
-					killEventTitle(activeGame, killerSide, firstBlood, killerName, victimName, teamKillsAfter, true),
-					killEventBody(activeGame, killerSide, firstBlood, killerName, victimName,
-							teamKillsAfter, opponentKillsCurrent, true));
+			PushText text = PushText.of(
+					language -> killEventTitle(
+							activeGame, killerSide, firstBlood, killerName, victimName, teamKillsAfter, language),
+					language -> killEventBody(activeGame, killerSide, firstBlood, killerName, victimName,
+							teamKillsAfter, opponentKillsCurrent, language));
 			long eventId = event.getId();
 			notifications.add(() -> fireLiveEventPush(activeGame, killerSide, EVENT_KILL, text, eventId));
 		}
@@ -574,8 +574,13 @@ public class LiveObjectEventRecorder {
 		}
 	}
 
-	/** 푸시 문구 한국어·영어 한 쌍. 영어는 영어 기기(member_device.language='en')로 간다. */
-	private record PushText(String title, String body, String titleEn, String bodyEn) {
+	/** 푸시 문구 한국어 원문과 번역. 번역은 그 언어 기기(member_device.language)로 간다. */
+	private record PushText(String title, String body, Map<AppLanguage, LocalizedText> translations) {
+
+		static PushText of(Function<AppLanguage, String> title, Function<AppLanguage, String> body) {
+			return new PushText(title.apply(AppLanguage.KO), body.apply(AppLanguage.KO),
+					LocalizedText.translations(title, body));
+		}
 	}
 
 	/** [FCM #21] LIVE_EVENT 푸시 호출. 진영별 esportsTeamId(window 기준)로 이벤트를 일으킨 팀 구독자에게 발송. */
@@ -598,8 +603,7 @@ public class LiveObjectEventRecorder {
 					eventType,
 					text.title(),
 					text.body(),
-					text.titleEn(),
-					text.bodyEn());
+					text.translations());
 		} catch (Exception e) {
 			log.warn("[live-notify] live-event FCM failed gameId={} matchId={}: {}",
 					activeGame.gameId(), activeGame.matchId(), e.getMessage());
@@ -612,12 +616,16 @@ public class LiveObjectEventRecorder {
 		return teamNameOf(activeGame, "Blue".equalsIgnoreCase(teamSide) ? "Red" : "Blue");
 	}
 
-	private String setSuffix(ActiveLiveGame activeGame, boolean en) {
+	private String setSuffix(ActiveLiveGame activeGame, AppLanguage language) {
 		Integer setNumber = activeGame.setNumber();
 		if (setNumber == null || setNumber <= 0) {
 			return "";
 		}
-		return en ? " · Game " + setNumber : " · " + setNumber + "세트";
+		return " · " + switch (language) {
+			case KO -> setNumber + "세트";
+			case EN -> "Game " + setNumber;
+			case VI -> "Ván " + setNumber;
+		};
 	}
 
 	private String dragonEn(String dragonType) {
@@ -652,50 +660,85 @@ public class LiveObjectEventRecorder {
 		};
 	}
 
-	private String objectEventTitle(ActiveLiveGame activeGame, String teamSide, String eventType,
-			String eventSubType, int valueAfter, boolean en) {
-		String acting = teamNameOf(activeGame, teamSide);
-		if (en) {
-			return switch (eventType) {
-				case EVENT_DRAGON -> acting + " slew the " + dragonEn(eventSubType);
-				case EVENT_BARON -> acting + " slew Baron";
-				case EVENT_TOWER -> acting + " took their " + ordinal(valueAfter) + " tower";
-				case EVENT_INHIBITOR -> acting + " destroyed an inhibitor";
-				default -> acting + " " + eventType;
-			};
+	/** 초안 — 공식 표기인지 원어민 검수가 필요하다. */
+	private String dragonVi(String dragonType) {
+		if (dragonType == null) {
+			return "Rồng";
 		}
-		return switch (eventType) {
-			case EVENT_DRAGON -> acting + " " + dragonKo(eventSubType) + " 처치";
-			case EVENT_BARON -> acting + " 바론 처치";
-			case EVENT_TOWER -> acting + " " + valueAfter + "번째 포탑 파괴";
-			case EVENT_INHIBITOR -> acting + " 억제기 파괴";
-			default -> acting + " " + eventType;
+		return switch (dragonType.toLowerCase(Locale.ROOT)) {
+			case "cloud" -> "Rồng Gió";
+			case "ocean" -> "Rồng Nước";
+			case "mountain" -> "Rồng Đất";
+			case "infernal" -> "Rồng Lửa";
+			case "hextech" -> "Rồng Hextech";
+			case "chemtech" -> "Rồng Hóa Kỹ";
+			case "elder" -> "Rồng Ngàn Tuổi";
+			default -> "Rồng";
+		};
+	}
+
+	private String objectEventTitle(ActiveLiveGame activeGame, String teamSide, String eventType,
+			String eventSubType, int valueAfter, AppLanguage language) {
+		String acting = teamNameOf(activeGame, teamSide);
+		return acting + " " + switch (language) {
+			case KO -> switch (eventType) {
+				case EVENT_DRAGON -> dragonKo(eventSubType) + " 처치";
+				case EVENT_BARON -> "바론 처치";
+				case EVENT_TOWER -> valueAfter + "번째 포탑 파괴";
+				case EVENT_INHIBITOR -> "억제기 파괴";
+				default -> eventType;
+			};
+			case EN -> switch (eventType) {
+				case EVENT_DRAGON -> "slew the " + dragonEn(eventSubType);
+				case EVENT_BARON -> "slew Baron";
+				case EVENT_TOWER -> "took their " + ordinal(valueAfter) + " tower";
+				case EVENT_INHIBITOR -> "destroyed an inhibitor";
+				default -> eventType;
+			};
+			case VI -> switch (eventType) {
+				case EVENT_DRAGON -> "đã hạ gục " + dragonVi(eventSubType);
+				case EVENT_BARON -> "đã hạ gục Baron";
+				case EVENT_TOWER -> "đã phá hủy trụ " + (valueAfter == 1 ? "đầu tiên" : "thứ " + valueAfter);
+				case EVENT_INHIBITOR -> "đã phá hủy nhà lính";
+				default -> eventType;
+			};
 		};
 	}
 
 	private String objectEventBody(ActiveLiveGame activeGame, String teamSide, String eventType,
-			int valueAfter, int opponentValue, boolean en) {
+			int valueAfter, int opponentValue, AppLanguage language) {
 		String acting = teamNameOf(activeGame, teamSide);
 		String opponent = opponentNameOf(activeGame, teamSide);
-		if (en) {
-			String label = switch (eventType) {
-				case EVENT_DRAGON -> "Dragons";
-				case EVENT_BARON -> "Barons";
-				case EVENT_TOWER -> "Towers";
-				case EVENT_INHIBITOR -> "Inhibitors";
+		if (language == AppLanguage.KO && EVENT_DRAGON.equals(eventType)) {
+			return acting + " " + valueAfter + "용 vs " + opponentValue + "용 " + opponent
+					+ setSuffix(activeGame, language);
+		}
+		String label = switch (language) {
+			case KO -> switch (eventType) {
+				case EVENT_BARON -> "바론 ";
+				case EVENT_TOWER -> "포탑 ";
+				case EVENT_INHIBITOR -> "억제기 ";
 				default -> "";
 			};
-			return acting + " " + label + (label.isEmpty() ? "" : " ") + valueAfter + " vs " + opponentValue + " "
-					+ opponent + setSuffix(activeGame, true);
-		}
-		String counts = switch (eventType) {
-			case EVENT_DRAGON -> acting + " " + valueAfter + "용 vs " + opponentValue + "용 " + opponent;
-			case EVENT_BARON -> acting + " 바론 " + valueAfter + " vs " + opponentValue + " " + opponent;
-			case EVENT_TOWER -> acting + " 포탑 " + valueAfter + " vs " + opponentValue + " " + opponent;
-			case EVENT_INHIBITOR -> acting + " 억제기 " + valueAfter + " vs " + opponentValue + " " + opponent;
-			default -> acting + " " + valueAfter + " vs " + opponentValue + " " + opponent;
+			case EN -> switch (eventType) {
+				case EVENT_DRAGON -> "Dragons ";
+				case EVENT_BARON -> "Barons ";
+				case EVENT_TOWER -> "Towers ";
+				case EVENT_INHIBITOR -> "Inhibitors ";
+				default -> "";
+			};
+			case VI -> switch (eventType) {
+				case EVENT_DRAGON -> "Rồng: ";
+				case EVENT_BARON -> "Baron: ";
+				case EVENT_TOWER -> "Trụ: ";
+				case EVENT_INHIBITOR -> "Nhà lính: ";
+				default -> "";
+			};
 		};
-		return counts + setSuffix(activeGame, false);
+		String counts = valueAfter + " vs " + opponentValue + " " + opponent;
+		// 베트남어는 항목을 앞에 둔다: "Rồng: T1 2 vs 1 GEN".
+		return (language == AppLanguage.VI ? label + acting + " " : acting + " " + label)
+				+ counts + setSuffix(activeGame, language);
 	}
 
 	/**
@@ -704,31 +747,46 @@ public class LiveObjectEventRecorder {
 	 * "Hanwha Life Esports HLE Zeka" 처럼 중복돼 보인다.
 	 */
 	private String killEventTitle(ActiveLiveGame activeGame, String killerSide, boolean firstBlood,
-			String killerName, String victimName, int teamKillsAfter, boolean en) {
+			String killerName, String victimName, int teamKillsAfter, AppLanguage language) {
 		if (killerName == null) {
-			return teamNameOf(activeGame, killerSide) + " " + teamKillsAfter + (en ? " kills" : "킬 달성");
+			String acting = teamNameOf(activeGame, killerSide);
+			return switch (language) {
+				case KO -> acting + " " + teamKillsAfter + "킬 달성";
+				case EN -> acting + " " + teamKillsAfter + " kills";
+				case VI -> acting + " đạt " + teamKillsAfter + " mạng";
+			};
 		}
 		if (firstBlood) {
-			return killerName + (en ? " drew First Blood" : " 선취점 달성");
+			return killerName + switch (language) {
+				case KO -> " 선취점 달성";
+				case EN -> " drew First Blood";
+				case VI -> " giành Chiến Công Đầu";
+			};
 		}
-		String victim = victimName == null ? opponentNameOf(activeGame, killerSide) : victimName;
-		return en ? killerName + " slew " + victim : killerName + "님이 " + victim + "님을 처치했습니다";
+		return killLine(killerName, victimName == null ? opponentNameOf(activeGame, killerSide) : victimName, language);
+	}
+
+	private String killLine(String killer, String victim, AppLanguage language) {
+		return switch (language) {
+			case KO -> killer + "님이 " + victim + "님을 처치했습니다";
+			case EN -> killer + " slew " + victim;
+			case VI -> killer + " đã hạ gục " + victim;
+		};
 	}
 
 	private String killEventBody(ActiveLiveGame activeGame, String killerSide, boolean firstBlood,
-			String killerName, String victimName, int teamKillsAfter, int opponentKills, boolean en) {
+			String killerName, String victimName, int teamKillsAfter, int opponentKills, AppLanguage language) {
 		String acting = teamNameOf(activeGame, killerSide);
 		String opponent = opponentNameOf(activeGame, killerSide);
 		if (firstBlood && killerName != null && victimName != null) {
-			return (en ? killerName + " slew " + victimName : killerName + "님이 " + victimName + "님을 처치했습니다")
-					+ setSuffix(activeGame, en);
+			return killLine(killerName, victimName, language) + setSuffix(activeGame, language);
 		}
-		if (en) {
-			return "Kills " + acting + " " + teamKillsAfter + " vs " + opponentKills + " " + opponent
-					+ setSuffix(activeGame, true);
-		}
-		return acting + " " + teamKillsAfter + " Kill vs " + opponentKills + " Kill " + opponent
-				+ setSuffix(activeGame, false);
+		String counts = acting + " " + teamKillsAfter + " vs " + opponentKills + " " + opponent;
+		return switch (language) {
+			case KO -> acting + " " + teamKillsAfter + " Kill vs " + opponentKills + " Kill " + opponent;
+			case EN -> "Kills " + counts;
+			case VI -> "Mạng hạ gục: " + counts;
+		} + setSuffix(activeGame, language);
 	}
 
 	/** 1st, 2nd, 3rd, 4th … 11th·12th·13th 포함. */

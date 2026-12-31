@@ -1,6 +1,6 @@
 package com.toy.nar.app.mobile.device;
 
-import com.toy.nar.common.i18n.EnglishText;
+import com.toy.nar.common.i18n.AppLanguage;
 import com.toy.nar.app.mobile.device.dto.MobileDeviceRegistrationRequest;
 import com.toy.nar.app.mobile.device.dto.MobileDeviceResponse;
 import com.toy.nar.domain.member.entity.Member;
@@ -36,8 +36,9 @@ public class MobileDeviceService {
 						.platform(request.platform())
 						.build());
 		// 앱은 콜드 스타트마다 기기를 다시 등록한다 — 앱 언어를 바꾸면 다음 등록부터 푸시 문구가 따라간다.
+		// 지원하지 않는 언어(ja 등)는 한국어로 남긴다.
 		// 헤더 없는 등록(옛 앱·헤더를 안 싣는 경로)은 언어를 건드리지 않는다 — 영어 사용자가 조용히 한국어로 돌아가지 않게.
-		String language = hasAcceptLanguage() ? (EnglishText.isEnglish() ? "en" : "ko") : null;
+		String language = hasAcceptLanguage() ? AppLanguage.current().code() : null;
 		device.register(member, request.platform(), language);
 		return MobileDeviceResponse.from(deviceRepository.save(device));
 	}

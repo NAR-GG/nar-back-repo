@@ -1,5 +1,6 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
 import com.toy.nar.common.i18n.ChampionNames;
 import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.common.util.KoreanParticle;
@@ -18,8 +19,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -32,6 +35,7 @@ public class PlayerSoloRankPushService {
 	public static final String EVENT_END = "END";
 
 
+	private static final Locale VIETNAMESE = Locale.forLanguageTag("vi-VN");
 	private static final String PUSH_TYPE = "PLAYER_SOLO_RANK_STARTED";
 
 	private final MemberDeviceRepository deviceRepository;
@@ -55,12 +59,18 @@ public class PlayerSoloRankPushService {
 		String normalizedChampion = normalizeChampionName(championName);
 		MobilePushMessage message = buildMessage(
 				player, gameId, championName, championImageUrl, queueDisplayName, opggUrl,
-				player.getName() + " 선수가 솔랭을 시작했어요",
-				normalizedChampion + KoreanParticle.ro(normalizedChampion) + " "
-						+ normalizeQueue(queueDisplayName) + " 플레이 중 · 응원을 보내 주세요!",
-				Map.of("eventType", EVENT_START),
-				player.getName() + " started a ranked game",
-				"Playing " + championEn(championName) + " · Send a cheer!");
+				language -> player.getName() + switch (language) {
+					case KO -> " 선수가 솔랭을 시작했어요";
+					case EN -> " started a ranked game";
+					case VI -> " đã bắt đầu một trận xếp hạng";
+				},
+				language -> switch (language) {
+					case KO -> normalizedChampion + KoreanParticle.ro(normalizedChampion) + " "
+							+ normalizeQueue(queueDisplayName) + " 플레이 중 · 응원을 보내 주세요!";
+					case EN -> "Playing " + championIn(championName, language) + " · Send a cheer!";
+					case VI -> "Đang chơi " + championIn(championName, language) + " · Hãy gửi lời cổ vũ!";
+				},
+				Map.of("eventType", EVENT_START));
 		dispatch(player, gameId, EVENT_START, message);
 	}
 
@@ -102,14 +112,17 @@ public class PlayerSoloRankPushService {
 		if (cheerTotal > 0) {
 			endData.put("cheerTotal", String.valueOf(cheerTotal));
 		}
-		String resultEn = resultLineEn(championEn(championName), win, kda, gameDurationSeconds);
 		MobilePushMessage message = buildMessage(
 				player, gameId, championName, championImageUrl, "솔로 랭크", opggUrl,
-				player.getName() + " 선수가 솔랭을 끝냈어요",
-				cheerTotal > 0 ? resultLine + " · 응원 " + String.format("%,d", cheerTotal) + "개" : resultLine,
-				endData,
-				player.getName() + " finished a ranked game",
-				cheerTotal > 0 ? resultEn + " · " + String.format("%,d", cheerTotal) + (cheerTotal == 1 ? " cheer" : " cheers") : resultEn);
+				language -> player.getName() + switch (language) {
+					case KO -> " 선수가 솔랭을 끝냈어요";
+					case EN -> " finished a ranked game";
+					case VI -> " đã kết thúc trận xếp hạng";
+				},
+				language -> (language == AppLanguage.KO ? resultLine
+						: resultLineIn(language, championIn(championName, language), win, kda, gameDurationSeconds))
+						+ cheerSuffix(cheerTotal, language),
+				endData);
 		dispatch(player, gameId, EVENT_END, message);
 	}
 
@@ -320,8 +333,7 @@ public class PlayerSoloRankPushService {
 					message.title(),
 					message.body(),
 					message.data(),
-					message.titleEn(),
-					message.bodyEn());
+					message.translations());
 		} catch (Exception e) {
 			log.warn("Failed to record solo rank notification feed members={}", memberIds.size(), e);
 		}
@@ -334,11 +346,9 @@ public class PlayerSoloRankPushService {
 			String championImageUrl,
 			String queueDisplayName,
 			String opggUrl,
-			String title,
-			String body,
-			Map<String, String> extra,
-			String titleEn,
-			String bodyEn) {
+			Function<AppLanguage, String> title,
+			Function<AppLanguage, String> body,
+			Map<String, String> extra) {
 		Map<String, String> data = new LinkedHashMap<>();
 		data.put("type", PUSH_TYPE);
 		// data.type 은 앱의 딥링크 라우팅 키라 시작/종료가 같은 값을 써야 한다.
@@ -356,27 +366,52 @@ public class PlayerSoloRankPushService {
 		if (opggUrl != null && !opggUrl.isBlank()) {
 			data.put("opggUrl", opggUrl);
 		}
-		return new MobilePushMessage(title, body, Map.copyOf(data), titleEn, bodyEn);
+		return MobilePushMessage.localized(title, body, Map.copyOf(data));
 	}
 
-	/** 영어 기기용 챔피언명. 표에 없으면(미적재·이미 영어) 받은 이름 그대로. */
-	private String championEn(String championName) {
+	/** 그 언어 기기용 챔피언명. 표에 없으면(미적재·이미 영어) 받은 이름 그대로. */
+	private String championIn(String championName, AppLanguage language) {
 		if (championName == null || championName.isBlank()) {
-			return "a champion";
+			return switch (language) {
+				case KO -> normalizeChampionName(championName);
+				case EN -> "a champion";
+				case VI -> "một tướng";
+			};
 		}
-		String en = championNames == null ? null : championNames.english(championName);
-		return en != null ? en : championName;
+		String localized = championNames == null ? null : championNames.localized(championName, language);
+		return localized != null ? localized : championName;
 	}
 
-	/** {@link com.toy.nar.app.riot.SoloRankMatchResultFormatter#resultLine} 의 영어판. 예: "Ahri Win · 4/2/8 · 28m". */
-	static String resultLineEn(String championEn, Boolean win, String kda, Integer gameDurationSeconds) {
-		StringBuilder line = new StringBuilder(championEn);
-		line.append(win == null ? " game ended" : win ? " Win" : " Loss");
+	/** 판 응원 합계 꼬리. 0 이면 붙이지 않는다. */
+	private static String cheerSuffix(long cheerTotal, AppLanguage language) {
+		if (cheerTotal <= 0) {
+			return "";
+		}
+		return " · " + switch (language) {
+			case KO -> "응원 " + String.format("%,d", cheerTotal) + "개";
+			case EN -> String.format("%,d", cheerTotal) + (cheerTotal == 1 ? " cheer" : " cheers");
+			// 베트남어는 천 단위를 점으로 끊는다(1.234).
+			case VI -> String.format(VIETNAMESE, "%,d", cheerTotal) + " lượt cổ vũ";
+		};
+	}
+
+	/**
+	 * {@link com.toy.nar.app.riot.SoloRankMatchResultFormatter#resultLine} 의 번역판.
+	 * 예: "Ahri Win · 4/2/8 · 28m", "Ahri thắng · 4/2/8 · 28 phút". 한국어는 받은 문구를 그대로 쓴다.
+	 */
+	static String resultLineIn(
+			AppLanguage language, String champion, Boolean win, String kda, Integer gameDurationSeconds) {
+		StringBuilder line = new StringBuilder(champion);
+		line.append(switch (language) {
+			case EN -> win == null ? " game ended" : win ? " Win" : " Loss";
+			case VI -> win == null ? " · trận đấu đã kết thúc" : win ? " thắng" : " thua";
+			case KO -> throw new IllegalArgumentException("한국어 결과 문구는 SoloRankMatchResultFormatter 가 만든다");
+		});
 		if (kda != null && !kda.isBlank()) {
 			line.append(" · ").append(kda);
 		}
 		if (gameDurationSeconds != null && gameDurationSeconds >= 60) {
-			line.append(" · ").append(gameDurationSeconds / 60).append("m");
+			line.append(" · ").append(gameDurationSeconds / 60).append(language == AppLanguage.VI ? " phút" : "m");
 		}
 		return line.toString();
 	}

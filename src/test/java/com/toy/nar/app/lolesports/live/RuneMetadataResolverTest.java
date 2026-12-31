@@ -1,5 +1,6 @@
 package com.toy.nar.app.lolesports.live;
 
+import com.toy.nar.common.i18n.AppLanguage;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -97,11 +98,18 @@ class RuneMetadataResolverTest {
 
 	@Test
 	void 영어_표는_파편도_영어명() {
-		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(true);
+		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(AppLanguage.EN);
 		assertThat(c.runeName(5008)).isEqualTo("Adaptive Force +9");
 		RuneMetadataResolver.RuneBuild build = RuneMetadataResolver.assemble(null, null, List.of(5005), c);
 		assertThat(build.shards()).containsExactly(new RuneMetadataResolver.Shard("Attack Speed",
 				"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmodsattackspeedicon.png",
 				"+10%"));
+	}
+
+	@Test
+	void 베트남어_표는_파편도_베트남어명() {
+		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(AppLanguage.VI);
+		assertThat(c.runeName(5008)).isEqualTo("Sức Mạnh Thích Ứng +9");
+		assertThat(RuneMetadataResolver.assemble(null, null, List.of(5999), c).shards().get(0).name()).isEqualTo("Mảnh-5999");
 	}
 }

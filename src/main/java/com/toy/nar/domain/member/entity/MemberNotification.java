@@ -1,5 +1,7 @@
 package com.toy.nar.domain.member.entity;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -48,12 +50,18 @@ public class MemberNotification {
 	@Column(name = "body", length = 500)
 	private String body;
 
-	/** 영어 앱용 문구. null 이면 한국어 문구를 보여 준다(옛 알림·영어 문구 없는 종류). */
+	/** 언어별 앱용 문구. null 이면 한국어 문구를 보여 준다(옛 알림·번역 없는 종류). {@link #textIn} 으로 읽는다. */
 	@Column(name = "title_en", length = 255)
 	private String titleEn;
 
 	@Column(name = "body_en", length = 500)
 	private String bodyEn;
+
+	@Column(name = "title_vi", length = 255)
+	private String titleVi;
+
+	@Column(name = "body_vi", length = 500)
+	private String bodyVi;
 
 	/** 딥링크·참조 식별자(playerId/matchId/gameId/setNumber 등). 푸시 data 를 그대로 보존한다. */
 	@JdbcTypeCode(SqlTypes.JSON)
@@ -72,7 +80,7 @@ public class MemberNotification {
 			String title,
 			String body,
 			Map<String, String> data) {
-		this(member, type, title, body, data, null, null);
+		this(member, type, title, body, data, Map.of());
 	}
 
 	public MemberNotification(
@@ -81,16 +89,37 @@ public class MemberNotification {
 			String title,
 			String body,
 			Map<String, String> data,
-			String titleEn,
-			String bodyEn) {
+			Map<AppLanguage, LocalizedText> translations) {
 		this.member = member;
 		this.type = type;
 		this.title = title;
 		this.body = body;
 		this.data = data;
-		this.titleEn = titleEn;
-		this.bodyEn = bodyEn;
+		LocalizedText en = translations.get(AppLanguage.EN);
+		if (en != null) {
+			this.titleEn = en.title();
+			this.bodyEn = en.body();
+		}
+		LocalizedText vi = translations.get(AppLanguage.VI);
+		if (vi != null) {
+			this.titleVi = vi.title();
+			this.bodyVi = vi.body();
+		}
 		this.createdAt = LocalDateTime.now();
+	}
+
+	/** 그 언어로 보여 줄 문구. 번역 제목이 없으면 통째로 한국어, 본문 번역만 없으면 본문만 원문. */
+	public LocalizedText textIn(AppLanguage language) {
+		String translatedTitle = switch (language) {
+			case KO -> null;
+			case EN -> titleEn;
+			case VI -> titleVi;
+		};
+		if (translatedTitle == null) {
+			return new LocalizedText(title, body);
+		}
+		String translatedBody = language == AppLanguage.EN ? bodyEn : bodyVi;
+		return new LocalizedText(translatedTitle, translatedBody != null ? translatedBody : body);
 	}
 
 	public boolean isRead() {

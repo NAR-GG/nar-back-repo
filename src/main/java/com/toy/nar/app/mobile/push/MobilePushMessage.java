@@ -1,28 +1,40 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
+
 import java.util.Map;
+import java.util.function.Function;
 
 /**
- * 푸시 한 건. {@code titleEn}·{@code bodyEn} 은 영어 기기(member_device.language='en')에 보낼 문구이고,
- * null 이면 영어 기기에도 한국어 문구가 간다.
+ * 푸시 한 건. {@code title}·{@code body} 는 한국어 원문이고, {@code translations} 는 그 언어 기기
+ * (member_device.language)에 보낼 문구다. 번역이 없는 언어의 기기에는 한국어 문구가 간다.
  */
 public record MobilePushMessage(
 		String title,
 		String body,
 		Map<String, String> data,
-		String titleEn,
-		String bodyEn) {
+		Map<AppLanguage, LocalizedText> translations) {
 
 	public MobilePushMessage(String title, String body, Map<String, String> data) {
-		this(title, body, data, null, null);
+		this(title, body, data, Map.of());
 	}
 
-	public boolean hasEnglish() {
-		return titleEn != null;
+	/** 언어마다 문구를 만드는 함수로 원문과 모든 번역을 한 번에 채운다. */
+	public static MobilePushMessage localized(
+			Function<AppLanguage, String> title,
+			Function<AppLanguage, String> body,
+			Map<String, String> data) {
+		return new MobilePushMessage(title.apply(AppLanguage.KO), body.apply(AppLanguage.KO), data,
+				LocalizedText.translations(title, body));
 	}
 
-	/** 영어 기기용 메시지. 영어 문구가 없는 칸은 한국어 그대로. */
-	public MobilePushMessage english() {
-		return new MobilePushMessage(titleEn != null ? titleEn : title, bodyEn != null ? bodyEn : body, data);
+	/** 그 언어 기기용 메시지. 번역이 없으면 원문, 본문 번역만 없으면 본문만 원문. */
+	public MobilePushMessage in(AppLanguage language) {
+		LocalizedText text = translations.get(language);
+		if (text == null) {
+			return this;
+		}
+		return new MobilePushMessage(text.title(), text.body() != null ? text.body() : body, data);
 	}
 }

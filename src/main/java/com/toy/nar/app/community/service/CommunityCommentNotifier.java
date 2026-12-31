@@ -2,6 +2,7 @@ package com.toy.nar.app.community.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -10,6 +11,8 @@ import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.app.mobile.push.MobilePushGateway;
 import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.app.mobile.push.QuietAwarePushSender;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.community.repository.CommunityInteractionRepository;
 import com.toy.nar.domain.member.entity.MemberDevice;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
@@ -47,18 +50,31 @@ public class CommunityCommentNotifier {
 	public void onCommentCreated(CommunityCommentCreatedEvent event) {
 		try {
 			// 답글 대상이 원글 작성자와 같은 사람이면 REPLY 하나만 — 두 번 울리면 도배다.
+			String author = event.authorNickname();
 			notify(event.replyTargetId(), MemberNotificationType.COMMUNITY_REPLY,
-					event.authorNickname() + "님이 내 댓글에 답글을 남겼어요",
-					event.authorNickname() + "님이 답글을 남겼습니다",
-					event.authorNickname() + " replied to your comment",
-					event.authorNickname() + " replied", event);
+					language -> author + switch (language) {
+						case KO -> "님이 내 댓글에 답글을 남겼어요";
+						case EN -> " replied to your comment";
+						case VI -> " đã trả lời bình luận của bạn";
+					},
+					language -> author + switch (language) {
+						case KO -> "님이 답글을 남겼습니다";
+						case EN -> " replied";
+						case VI -> " đã trả lời";
+					}, event);
 			Long postAuthor = event.postAuthorId();
 			if (postAuthor != null && !postAuthor.equals(event.replyTargetId())) {
 				notify(postAuthor, MemberNotificationType.COMMUNITY_COMMENT,
-						event.authorNickname() + "님이 내 글에 댓글을 남겼어요",
-						event.authorNickname() + "님이 댓글을 남겼습니다",
-						event.authorNickname() + " commented on your post",
-						event.authorNickname() + " commented", event);
+						language -> author + switch (language) {
+							case KO -> "님이 내 글에 댓글을 남겼어요";
+							case EN -> " commented on your post";
+							case VI -> " đã bình luận về bài viết của bạn";
+						},
+						language -> author + switch (language) {
+							case KO -> "님이 댓글을 남겼습니다";
+							case EN -> " commented";
+							case VI -> " đã bình luận";
+						}, event);
 			}
 		} catch (Exception e) {
 			log.warn("[community] 댓글 알림 발송 실패 commentId={}", event.commentId(), e);
@@ -70,8 +86,9 @@ public class CommunityCommentNotifier {
 	 * @param pushTitle  푸시 배너 제목 — iOS 한 줄(~25자)에서 잘리지 않게 짧게
 	 *                   (카톡·인스타 방식: 제목은 누가, 내용은 본문으로)
 	 */
-	private void notify(Long targetMemberId, MemberNotificationType type, String inboxTitle,
-			String pushTitle, String inboxTitleEn, String pushTitleEn, CommunityCommentCreatedEvent event) {
+	private void notify(Long targetMemberId, MemberNotificationType type,
+			Function<AppLanguage, String> inboxTitle, Function<AppLanguage, String> pushTitle,
+			CommunityCommentCreatedEvent event) {
 		if (targetMemberId == null || targetMemberId == event.authorId()) {
 			return; // 탈퇴한 작성자(SET NULL)거나 자기 글·댓글에 단 경우
 		}
@@ -89,8 +106,9 @@ public class CommunityCommentNotifier {
 				"postId", String.valueOf(event.postId()),
 				"commentId", String.valueOf(event.commentId()));
 
-		// 본문은 사용자 글 미리보기라 언어와 무관하다 — 영어 본문 칸은 비운다(한국어 칸을 그대로 쓴다).
-		notificationService.record(targetMemberId, type, inboxTitle, event.bodyPreview(), data, inboxTitleEn, null);
+		// 본문은 사용자 글 미리보기라 언어와 무관하다 — 번역은 제목만 있다(본문은 원문을 그대로 쓴다).
+		notificationService.record(targetMemberId, type, inboxTitle.apply(AppLanguage.KO),
+				event.bodyPreview(), data, LocalizedText.titles(inboxTitle));
 
 		if (!pushGateway.isAvailable()) {
 			return;
@@ -102,6 +120,7 @@ public class CommunityCommentNotifier {
 			return;
 		}
 		quietAwarePushSender.send(Map.of(targetMemberId, tokens),
-				new MobilePushMessage(pushTitle, event.bodyPreview(), data, pushTitleEn, null));
+				new MobilePushMessage(pushTitle.apply(AppLanguage.KO), event.bodyPreview(), data,
+						LocalizedText.titles(pushTitle)));
 	}
 }

@@ -1,5 +1,8 @@
 package com.toy.nar.app.lolesports.live;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
+import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.toy.nar.app.data.source.NotificationService;
@@ -103,11 +106,15 @@ class LiveObjectEventRecorderTest {
 		// 킬러 ON 은 window 기준 Blue=BLG 소속 → 구독 대상 팀은 team-blg.
 		// 문구는 선수명(summonerName)만 쓴다 — 태그가 이미 포함되고 정식 팀명을 붙이면 중복돼 보인다.
 		ArgumentCaptor<String> title = ArgumentCaptor.forClass(String.class);
-		ArgumentCaptor<String> titleEn = ArgumentCaptor.forClass(String.class);
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<Map<AppLanguage, LocalizedText>> translations = ArgumentCaptor.forClass(Map.class);
 		verify(pushService).notifyLiveEvent(
-				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any(), titleEn.capture(), any());
+				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any(), translations.capture());
 		assertThat(title.getValue()).isEqualTo("ON님이 Zeus님을 처치했습니다");
-		assertThat(titleEn.getValue()).isEqualTo("ON slew Zeus");
+		assertThat(translations.getValue()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("ON slew Zeus", "Kills BILIBILI GAMING 1 vs 1 Hanwha Life Esports · Game 4"),
+				AppLanguage.VI, new LocalizedText("ON đã hạ gục Zeus",
+						"Mạng hạ gục: BILIBILI GAMING 1 vs 1 Hanwha Life Esports · Ván 4")));
 	}
 
 	@Test
@@ -161,7 +168,7 @@ class LiveObjectEventRecorderTest {
 		when(pushService.isEnabled()).thenReturn(true);
 		doAnswer(invocation -> sentInTransaction.add(inTransaction.get()))
 				.when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(),
-						any(), any(), any(), any(), any(), any());
+						any(), any(), any(), any(), any());
 		LiveObjectEventRecorder txRecorder = new LiveObjectEventRecorder(
 				objectEventRepository, mock(NotificationService.class), pushService, leagueConfigService, tx);
 		when(leagueConfigService.isNotificationEnabled("LCK")).thenReturn(true);
@@ -196,5 +203,9 @@ class LiveObjectEventRecorderTest {
 		txRecorder.record(game, window);
 
 		assertThat(sentInTransaction).containsExactly(false);
+		verify(pushService).notifyLiveEvent(
+				"match-3", 1, 7L, "team-kt", "TOWER", "KT 1번째 포탑 파괴", "KT 포탑 1 vs 0 HLE · 1세트", Map.of(
+						AppLanguage.EN, new LocalizedText("KT took their 1st tower", "KT Towers 1 vs 0 HLE · Game 1"),
+						AppLanguage.VI, new LocalizedText("KT đã phá hủy trụ đầu tiên", "Trụ: KT 1 vs 0 HLE · Ván 1")));
 	}
 }

@@ -1,5 +1,6 @@
 package com.toy.nar.app.lolesports.live;
 
+import com.toy.nar.common.i18n.AppLanguage;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -77,11 +78,11 @@ public class LiveStateAggregator {
 				Integer primaryStyleId = intOrNull(perkMetadata, "styleId");
 				Integer subStyleId = intOrNull(perkMetadata, "subStyleId");
 				List<Integer> runeIds = intList(perkMetadata.path("perks"));
-				String primaryStyleName = runeMetadataResolver.resolveStyleName(primaryStyleId, false);
-				String subStyleName = runeMetadataResolver.resolveStyleName(subStyleId, false);
-				List<String> runeNames = runeMetadataResolver.resolveRuneNames(runeIds, false);
+				String primaryStyleName = runeMetadataResolver.resolveStyleName(primaryStyleId, AppLanguage.KO);
+				String subStyleName = runeMetadataResolver.resolveStyleName(subStyleId, AppLanguage.KO);
+				List<String> runeNames = runeMetadataResolver.resolveRuneNames(runeIds, AppLanguage.KO);
 				List<Integer> itemIds = intList(frameParticipant.path("items"));
-				List<String> itemNames = itemMetadataResolver.resolveItemNames(itemIds, false); // 인메모리 상태로 공유된다 — 늘 한국어
+				List<String> itemNames = itemMetadataResolver.resolveItemNames(itemIds, AppLanguage.KO); // 인메모리 상태로 공유된다 — 늘 한국어
 				List<String> itemImageUrls = itemMetadataResolver.resolveItemImageUrls(itemIds);
 
 				participants.add(new LiveParticipantState(

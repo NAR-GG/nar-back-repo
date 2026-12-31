@@ -1,5 +1,7 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.domain.member.entity.Member;
 import com.toy.nar.domain.member.entity.MemberDevice;
@@ -107,9 +109,12 @@ class PlayerSoloRankPushServiceTest {
 								"deepLink", "nar://players/10",
 								"championImageUrl", "ahri.png",
 								"opggUrl", "https://www.op.gg/summoners/kr/Faker-KR1"),
-						// 영어 기기용. 챔피언 영어명 표가 없으면(테스트는 null 주입) 받은 이름 그대로.
-						"Faker started a ranked game",
-						"Playing 아리 · Send a cheer!"));
+						// 번역 기기용. 챔피언 번역명 표가 없으면(테스트는 null 주입) 받은 이름 그대로.
+						Map.of(
+								AppLanguage.EN, new LocalizedText(
+										"Faker started a ranked game", "Playing 아리 · Send a cheer!"),
+								AppLanguage.VI, new LocalizedText(
+										"Faker đã bắt đầu một trận xếp hạng", "Đang chơi 아리 · Hãy gửi lời cổ vũ!"))));
 	}
 
 	@Test
@@ -163,6 +168,10 @@ class PlayerSoloRankPushServiceTest {
 		ArgumentCaptor<MobilePushMessage> captor = ArgumentCaptor.forClass(MobilePushMessage.class);
 		verify(quietAwarePushSender).send(any(), captor.capture());
 		assertThat(captor.getValue().body()).isEqualTo("아리로 승리 · 18/1/11 · 응원 1,234개");
+		assertThat(captor.getValue().translations().get(AppLanguage.EN).body())
+				.isEqualTo("아리 Win · 18/1/11 · 28m · 1,234 cheers");
+		assertThat(captor.getValue().translations().get(AppLanguage.VI)).isEqualTo(new LocalizedText(
+				"Faker đã kết thúc trận xếp hạng", "아리 thắng · 18/1/11 · 28 phút · 1.234 lượt cổ vũ"));
 		assertThat(captor.getValue().data()).containsEntry("cheerTotal", "1234");
 	}
 

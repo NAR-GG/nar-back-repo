@@ -51,8 +51,8 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
-  # 앱이 Accept-Language 로 언어를 보낸다. 헤더가 없거나 en 이 아니면 한국어(JVM 기본 로케일을 따르지 않게 고정).
-  # 영어로 바꾸는 필드는 common/i18n/EnglishText 참고.
+  # 앱이 Accept-Language 로 언어를 보낸다. 헤더가 없거나 지원 언어(ko·en·vi, AppLanguage)가 아니면 한국어(JVM 기본 로케일을 따르지 않게 고정).
+  # 번역하는 필드는 common/i18n/DisplayText 참고.
   web:
     locale: ko
     locale-resolver: accept-header

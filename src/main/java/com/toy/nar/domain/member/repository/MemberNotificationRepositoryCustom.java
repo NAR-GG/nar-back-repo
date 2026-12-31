@@ -1,5 +1,7 @@
 package com.toy.nar.domain.member.repository;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 
 import java.util.Collection;
@@ -27,16 +29,15 @@ public interface MemberNotificationRepositoryCustom {
 			String title,
 			String body,
 			Map<String, String> data) {
-		return insertAll(memberIds, type, title, body, data, null, null);
+		return insertAll(memberIds, type, title, body, data, Map.of());
 	}
 
-	/** {@code titleEn}·{@code bodyEn} 은 영어 앱이 볼 문구. null 이면 한국어 문구를 보여 준다. */
+	/** {@code translations} 는 언어별 앱이 볼 문구. 없는 언어는 한국어 문구를 보여 준다. */
 	int insertAll(
 			Collection<Long> memberIds,
 			MemberNotificationType type,
 			String title,
 			String body,
 			Map<String, String> data,
-			String titleEn,
-			String bodyEn);
+			Map<AppLanguage, LocalizedText> translations);
 }

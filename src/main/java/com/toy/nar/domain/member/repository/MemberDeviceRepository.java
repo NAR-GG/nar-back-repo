@@ -16,9 +16,15 @@ public interface MemberDeviceRepository extends JpaRepository<MemberDevice, Long
 
 	Optional<MemberDevice> findByFcmToken(String fcmToken);
 
-	/** 주어진 토큰 중 영어로 등록된 것. 푸시를 언어별로 나눠 보낼 때 쓴다. */
-	@Query("SELECT d.fcmToken FROM MemberDevice d WHERE d.fcmToken IN :tokens AND d.language = 'en'")
-	List<String> findEnglishTokens(@Param("tokens") Collection<String> tokens);
+	/** 주어진 토큰 중 {@code languages} 로 등록된 것과 그 언어. 푸시를 언어별로 나눠 보낼 때 쓴다. */
+	@Query("""
+			SELECT new com.toy.nar.domain.member.repository.DeviceTokenLanguage(d.fcmToken, d.language)
+			FROM MemberDevice d
+			WHERE d.fcmToken IN :tokens AND d.language IN :languages
+			""")
+	List<DeviceTokenLanguage> findTokenLanguages(
+			@Param("tokens") Collection<String> tokens,
+			@Param("languages") Collection<String> languages);
 
 	Optional<MemberDevice> findByIdAndMember_Id(Long id, Long memberId);
 

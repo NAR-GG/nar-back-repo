@@ -2,6 +2,8 @@ package com.toy.nar.domain.member.repository;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,8 +35,7 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 			String title,
 			String body,
 			Map<String, String> data,
-			String titleEn,
-			String bodyEn) {
+			Map<AppLanguage, LocalizedText> translations) {
 		if (memberIds == null || memberIds.isEmpty() || type == null || title == null) {
 			return 0;
 		}
@@ -47,6 +48,8 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 			return 0;
 		}
 		String dataJson = toJson(data);
+		LocalizedText en = translations.get(AppLanguage.EN);
+		LocalizedText vi = translations.get(AppLanguage.VI);
 
 		int inserted = 0;
 		for (int start = 0; start < targets.size(); start += CHUNK_SIZE) {
@@ -54,7 +57,7 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 			// created_at 은 DB NOW() 가 아니라 애플리케이션 시각을 쓴다 — 기존 엔티티 경로
 			// (LocalDateTime.now())와 같은 시간대여야 피드 정렬이 섞이지 않는다. DB 서버는 UTC 다.
 			String values = chunk.stream()
-					.map(id -> "(?, ?, ?, ?, ?, NULL, ?, ?, ?)")
+					.map(id -> "(?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)")
 					.collect(Collectors.joining(", "));
 			List<Object> params = new ArrayList<>();
 			java.time.LocalDateTime now = java.time.LocalDateTime.now();
@@ -65,12 +68,14 @@ public class MemberNotificationRepositoryImpl implements MemberNotificationRepos
 				params.add(body);
 				params.add(dataJson);
 				params.add(now);
-				params.add(titleEn);
-				params.add(bodyEn);
+				params.add(en == null ? null : en.title());
+				params.add(en == null ? null : en.body());
+				params.add(vi == null ? null : vi.title());
+				params.add(vi == null ? null : vi.body());
 			}
 			inserted += jdbcTemplate.update(
 					"INSERT INTO member_notification"
-							+ " (member_id, type, title, body, data, read_at, created_at, title_en, body_en) VALUES "
+							+ " (member_id, type, title, body, data, read_at, created_at, title_en, body_en, title_vi, body_vi) VALUES "
 							+ values,
 					params.toArray());
 		}
