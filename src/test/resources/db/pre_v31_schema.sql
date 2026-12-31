@@ -16,7 +16,8 @@ CREATE TABLE players (
     -- V12(베이스라인 이전) 프로필 칸. 선수 페이지 위키의 기본 정보가 읽는다.
     real_name VARCHAR(100),
     birth_date VARCHAR(10),
-    age INT
+    age INT,
+    game_accounts JSON
 );
 
 -- 프로덕션에는 V26·V27(베이스라인 이전)부터 존재. V95 가 선수당 1계정 유니크를 푼다.
