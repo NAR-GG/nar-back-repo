@@ -179,7 +179,7 @@ class TeamLiveEventPushServiceBestOfTest {
 
 		assertThat(captureSentMessage().translations()).isEqualTo(Map.of(
 				AppLanguage.EN, new LocalizedText("BRO vs DNS Game 2 ended", "OK저축은행 브리온 1 vs 1 DN SOOPers · Game 2 ended"),
-				AppLanguage.VI, new LocalizedText("BRO vs DNS: Ván 2 đã kết thúc", 
+				AppLanguage.VI, new LocalizedText("BRO vs DNS: Ván 2 đã kết thúc",
 						"OK저축은행 브리온 1 vs 1 DN SOOPers · Ván 2 đã kết thúc")));
 	}
 
