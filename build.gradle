@@ -138,8 +138,3 @@ kotlin {
 		javaParameters = true
 	}
 }
-
-// [임시] 수정 전후 CI 실행 수 측정용. 머지 전에 제거한다.
-tasks.named('test') {
-	afterTest { d, r -> println "MEASURE ${d.className} ${r.resultType}" }
-}
