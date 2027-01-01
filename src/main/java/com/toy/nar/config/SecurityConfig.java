@@ -69,7 +69,8 @@ public class SecurityConfig {
                                 // 2026-08-15 17:12 HLE vs KT 시작 때 start-token 110건이 401 이었고,
                                 // 그 중 71건이 SQL 0건 상태로 커넥션을 중앙값 849ms 씩 기다렸다.
                                 "/api/mobile/me/live-activities/**",
-                                "/api/mobile/me/quiet-hours"
+                                "/api/mobile/me/quiet-hours",
+                                "/api/mobile/me/push-settings/**"
                         ).authenticated()
                         // 커뮤니티 — 읽기는 비회원 허용(아래 /api/** permitAll), 쓰기만 막는다.
                         // 조회수 +1 은 쓰기(POST)지만 비회원 포함이라 먼저 열어 둔다.
