@@ -14,7 +14,23 @@ public enum MemberNotificationGroup {
 			MemberNotificationType.COMMUNITY_REPLY,
 			MemberNotificationType.COMMUNITY_LIKE,
 			MemberNotificationType.COMMUNITY_REPORT_RESULT,
-			MemberNotificationType.COMMUNITY_RESTRICTION));
+			MemberNotificationType.COMMUNITY_RESTRICTION)),
+
+	/** 구독한 선수의 솔랭 알림. */
+	SOLO(Set.of(MemberNotificationType.PLAYER_SOLO_RANK_STARTED)),
+
+	/** 구독한 팀·경기의 세트·라이브 알림. */
+	MATCH(Set.of(
+			MemberNotificationType.SET_START,
+			MemberNotificationType.SET_END,
+			MemberNotificationType.LIVE_EVENT)),
+
+	/** 마이구독 알림 전체({@link #SOLO} + {@link #MATCH}). 소식함의 '알림' 탭이 쓴다. */
+	SUBSCRIPTION(Set.of(
+			MemberNotificationType.PLAYER_SOLO_RANK_STARTED,
+			MemberNotificationType.SET_START,
+			MemberNotificationType.SET_END,
+			MemberNotificationType.LIVE_EVENT));
 
 	private final Set<MemberNotificationType> types;
 

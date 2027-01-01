@@ -7,12 +7,12 @@ import com.toy.nar.domain.member.entity.Member;
 import com.toy.nar.domain.member.entity.MemberNotification;
 import com.toy.nar.domain.member.entity.MemberNotificationGroup;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
+import com.toy.nar.domain.member.repository.MemberNotificationCursor;
+import com.toy.nar.domain.member.repository.MemberNotificationFilter;
 import com.toy.nar.domain.member.repository.MemberNotificationRepository;
 import com.toy.nar.domain.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,13 +20,20 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class MemberNotificationService {
+
+	/** 커서 방식의 첫 페이지를 요청하는 값. 이후에는 응답의 nextCursor 를 그대로 보낸다. */
+	static final String FIRST_CURSOR = "first";
 
 	private final MemberNotificationRepository notificationRepository;
 	private final MemberRepository memberRepository;
@@ -93,42 +100,59 @@ public class MemberNotificationService {
 	}
 
 	/**
-	 * type 은 한 종류만, group 은 묶음(커뮤니티 4종)을 거른다. 둘 다 오면 더 좁은
-	 * type 을 따른다. group 이 있으면 unreadCount 도 그 묶음 기준이다 — 앱 알림함이
-	 * 커뮤니티 전용이라, 경기 알림 미읽음이 커뮤니티 벨 배지에 새면 안 된다.
+	 * types·playerIds·unreadOnly 는 AND 로 조합된다. types 와 group 이 둘 다 오면 더 좁은
+	 * types 를 따른다. types 없이 group 만 있으면 unreadCount 도 그 묶음 기준이다 — 앱 알림함이
+	 * 묶음별로 나뉘어 있어, 경기 알림 미읽음이 커뮤니티 벨 배지에 새면 안 된다.
+	 * playerIds·unreadOnly 는 목록만 거르고 unreadCount 에는 영향을 주지 않는다.
+	 *
+	 * <p>cursor 가 있으면({@link #FIRST_CURSOR} 포함) page 를 무시하고 전체 수를 세지 않는다.</p>
 	 */
 	public MemberNotificationListResponse getNotifications(
 			Long memberId,
-			MemberNotificationType type,
+			List<MemberNotificationType> types,
 			MemberNotificationGroup group,
+			List<Long> playerIds,
+			boolean unreadOnly,
+			String cursor,
 			int page,
 			int size) {
 		requireLogin(memberId);
 		int safePage = Math.max(0, page);
 		int safeSize = Math.max(1, Math.min(size, 100));
-		PageRequest pageable = PageRequest.of(safePage, safeSize);
-		Page<MemberNotification> notifications;
-		if (type != null) {
-			notifications = notificationRepository.findByMember_IdAndTypeOrderByCreatedAtDesc(memberId, type, pageable);
-		} else if (group != null) {
-			notifications = notificationRepository
-					.findByMember_IdAndTypeInOrderByCreatedAtDesc(memberId, group.types(), pageable);
-		} else {
-			notifications = notificationRepository.findByMember_IdOrderByCreatedAtDesc(memberId, pageable);
+		Set<MemberNotificationType> requestedTypes = nonNullSet(types);
+		boolean byGroup = requestedTypes.isEmpty() && group != null;
+		MemberNotificationFilter filter = new MemberNotificationFilter(
+				byGroup ? group.types() : requestedTypes,
+				nonNullSet(playerIds).stream().map(String::valueOf).collect(Collectors.toSet()),
+				unreadOnly);
+
+		if (cursor != null) {
+			MemberNotificationCursor after =
+					FIRST_CURSOR.equals(cursor) ? null : MemberNotificationCursor.decode(cursor);
+			// 한 건 더 읽어 다음 페이지가 있는지 본다.
+			List<MemberNotification> fetched = notificationRepository.findAfter(memberId, filter, after, safeSize + 1);
+			boolean hasNext = fetched.size() > safeSize;
+			List<MemberNotification> items = hasNext ? fetched.subList(0, safeSize) : fetched;
+			return MemberNotificationListResponse.ofCursor(
+					items,
+					countUnread(memberId, byGroup ? group : null),
+					safeSize,
+					hasNext ? MemberNotificationCursor.of(items.getLast()).encode() : null);
 		}
-		long unreadCount = type == null && group != null
+		return MemberNotificationListResponse.ofPage(
+				notificationRepository.findPage(memberId, filter, safePage, safeSize),
+				countUnread(memberId, byGroup ? group : null));
+	}
+
+	private long countUnread(Long memberId, MemberNotificationGroup group) {
+		return group != null
 				? notificationRepository.countByMember_IdAndTypeInAndReadAtIsNull(memberId, group.types())
 				: notificationRepository.countByMember_IdAndReadAtIsNull(memberId);
+	}
 
-		return new MemberNotificationListResponse(
-				notifications.getContent().stream()
-						.map(MemberNotificationListResponse.Item::from)
-						.toList(),
-				unreadCount,
-				notifications.getNumber(),
-				notifications.getSize(),
-				notifications.getTotalElements(),
-				notifications.getTotalPages());
+	/** 파라미터가 없으면 null, {@code type=A,} 처럼 빈 값이 섞이면 null 원소가 온다. */
+	private static <T> Set<T> nonNullSet(List<T> values) {
+		return values == null ? Set.of() : values.stream().filter(Objects::nonNull).collect(Collectors.toSet());
 	}
 
 	/** group 이 있으면 그 묶음만 읽음 처리한다 — 커뮤니티 알림함의 '모두 읽음'이 경기 알림을 건드리면 안 된다. */
@@ -158,10 +182,20 @@ public class MemberNotificationService {
 		}
 	}
 
-	/** 회원의 알림을 모두 삭제하고 삭제 건수를 반환한다. */
+	/** 선택 삭제. 이미 없거나 본인 것이 아닌 ID 는 무시하고 실제 삭제 건수를 반환한다. */
 	@Transactional
-	public int deleteAll(Long memberId) {
+	public int deleteByIds(Long memberId, List<Long> notificationIds) {
 		requireLogin(memberId);
+		return notificationRepository.deleteByMemberAndIds(memberId, notificationIds);
+	}
+
+	/** 회원의 알림을 모두(group 이 있으면 그 묶음만) 삭제하고 삭제 건수를 반환한다. */
+	@Transactional
+	public int deleteAll(Long memberId, MemberNotificationGroup group) {
+		requireLogin(memberId);
+		if (group != null) {
+			return notificationRepository.deleteAllByMemberAndTypes(memberId, group.types());
+		}
 		return notificationRepository.deleteAllByMember(memberId);
 	}
 
