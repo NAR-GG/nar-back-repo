@@ -208,4 +208,104 @@ class LiveObjectEventRecorderTest {
 						AppLanguage.EN, new LocalizedText("KT took their 1st tower", "KT Towers 1 vs 0 HLE · Game 1"),
 						AppLanguage.VI, new LocalizedText("KT đã phá hủy trụ đầu tiên", "Trụ: KT 1 vs 0 HLE · Ván 1")));
 	}
+
+	private record Sent(String title, String body, LocalizedText en, LocalizedText vi) {
+	}
+
+	/** T1(Blue) vs GEN(Red) 3세트. 10초 간격 프레임을 넣고 나간 푸시 문구를 순서대로 돌려준다. */
+	private List<Sent> sentTexts(String... frames) throws Exception {
+		TeamLiveEventPushService pushService = mock(TeamLiveEventPushService.class);
+		when(pushService.isEnabled()).thenReturn(true);
+		when(leagueConfigService.isNotificationEnabled("LCK")).thenReturn(true);
+		when(objectEventRepository.save(any(LiveGameObjectEvent.class))).thenAnswer(invocation -> {
+			LiveGameObjectEvent saved = invocation.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 1L);
+			return saved;
+		});
+		List<Sent> sent = new ArrayList<>();
+		doAnswer(invocation -> {
+			Map<AppLanguage, LocalizedText> translations = invocation.getArgument(7);
+			return sent.add(new Sent(invocation.getArgument(5), invocation.getArgument(6),
+					translations.get(AppLanguage.EN), translations.get(AppLanguage.VI)));
+		}).when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(), any(), any(), any(), any(), any());
+		List<String> stamped = new ArrayList<>();
+		for (int i = 0; i < frames.length; i++) {
+			stamped.add("{\"rfc460Timestamp\":\"2026-07-09T11:%02d:%02d.000Z\",%s}".formatted(i / 6, i % 6 * 10, frames[i]));
+		}
+		JsonNode window = objectMapper.readTree("""
+				{"gameMetadata":{
+				  "blueTeamMetadata":{"esportsTeamId":"t1","participantMetadata":[
+				    {"participantId":1,"summonerName":"T1 Faker","championId":"Ahri"}]},
+				  "redTeamMetadata":{"esportsTeamId":"gen","participantMetadata":[
+				    {"participantId":6,"summonerName":"GEN Chovy","championId":"Azir"}]}},
+				 "frames":[%s]}""".formatted(String.join(",", stamped)));
+
+		new LiveObjectEventRecorder(objectEventRepository, mock(NotificationService.class), pushService,
+				leagueConfigService, TransactionOperations.withoutTransaction())
+				.record(new ActiveLiveGame("game-text", "match-text", "LCK", "T1", "GEN",
+						LocalDateTime.now(ZoneOffset.UTC), 0, 3, "t1", "gen"), window);
+		return sent;
+	}
+
+	@Test
+	void 용_종류별_문구() throws Exception {
+		List<String> types = List.of("cloud", "ocean", "mountain", "infernal", "hextech", "chemtech", "elder", "unknown");
+		String[] frames = new String[types.size() + 1];
+		for (int i = 0; i <= types.size(); i++) {
+			String dragons = types.subList(0, i).stream().map(type -> "\"" + type + "\"")
+					.collect(java.util.stream.Collectors.joining(","));
+			frames[i] = "\"blueTeam\":{\"dragons\":[" + dragons + "]},\"redTeam\":{\"dragons\":[\"cloud\"]}";
+		}
+
+		List<Sent> sent = sentTexts(frames);
+
+		assertThat(sent).extracting(Sent::title).containsExactly(
+				"T1 바람용 처치", "T1 바다용 처치", "T1 대지용 처치", "T1 화염용 처치",
+				"T1 마공학용 처치", "T1 화학공학용 처치", "T1 장로용 처치", "T1 드래곤 처치");
+		assertThat(sent).extracting(each -> each.en().title()).containsExactly(
+				"T1 slew the Cloud Drake", "T1 slew the Ocean Drake", "T1 slew the Mountain Drake",
+				"T1 slew the Infernal Drake", "T1 slew the Hextech Drake", "T1 slew the Chemtech Drake",
+				"T1 slew the Elder Dragon", "T1 slew the Dragon");
+		assertThat(sent).extracting(each -> each.vi().title()).containsExactly(
+				"T1 đã hạ gục Rồng Gió", "T1 đã hạ gục Rồng Nước", "T1 đã hạ gục Rồng Đất",
+				"T1 đã hạ gục Rồng Lửa", "T1 đã hạ gục Rồng Hextech", "T1 đã hạ gục Rồng Hóa Kỹ",
+				"T1 đã hạ gục Rồng Ngàn Tuổi", "T1 đã hạ gục Rồng");
+		assertThat(sent.get(1).body()).isEqualTo("T1 2용 vs 1용 GEN · 3세트");
+		assertThat(sent.get(1).en().body()).isEqualTo("T1 Dragons 2 vs 1 GEN · Game 3");
+		assertThat(sent.get(1).vi().body()).isEqualTo("Rồng: T1 2 vs 1 GEN · Ván 3");
+	}
+
+	@Test
+	void 바론과_억제기_문구() throws Exception {
+		assertThat(sentTexts(
+				"\"blueTeam\":{},\"redTeam\":{}",
+				"\"blueTeam\":{\"barons\":1},\"redTeam\":{}",
+				"\"blueTeam\":{\"barons\":1,\"inhibitors\":1},\"redTeam\":{}")).containsExactly(
+				new Sent("T1 바론 처치", "T1 바론 1 vs 0 GEN · 3세트",
+						new LocalizedText("T1 slew Baron", "T1 Barons 1 vs 0 GEN · Game 3"),
+						new LocalizedText("T1 đã hạ gục Baron", "Baron: T1 1 vs 0 GEN · Ván 3")),
+				new Sent("T1 억제기 파괴", "T1 억제기 1 vs 0 GEN · 3세트",
+						new LocalizedText("T1 destroyed an inhibitor", "T1 Inhibitors 1 vs 0 GEN · Game 3"),
+						new LocalizedText("T1 đã phá hủy nhà lính", "Nhà lính: T1 1 vs 0 GEN · Ván 3")));
+	}
+
+	@Test
+	void 선취점과_킬러를_모르는_킬_문구() throws Exception {
+		assertThat(sentTexts(
+				"\"blueTeam\":{\"totalKills\":0,\"participants\":[{\"participantId\":1,\"kills\":0,\"deaths\":0}]},"
+						+ "\"redTeam\":{\"totalKills\":0,\"participants\":[{\"participantId\":6,\"kills\":0,\"deaths\":0}]}",
+				"\"blueTeam\":{\"totalKills\":1,\"participants\":[{\"participantId\":1,\"kills\":1,\"deaths\":0}]},"
+						+ "\"redTeam\":{\"totalKills\":0,\"participants\":[{\"participantId\":6,\"kills\":0,\"deaths\":1}]}",
+				// 참가자 증가분이 없어 킬러를 모르는 킬.
+				"\"blueTeam\":{\"totalKills\":2,\"participants\":[{\"participantId\":1,\"kills\":1,\"deaths\":0}]},"
+						+ "\"redTeam\":{\"totalKills\":0,\"participants\":[{\"participantId\":6,\"kills\":0,\"deaths\":1}]}"))
+				.containsExactly(
+						new Sent("T1 Faker 선취점 달성", "T1 Faker님이 GEN Chovy님을 처치했습니다 · 3세트",
+								new LocalizedText("T1 Faker drew First Blood", "T1 Faker slew GEN Chovy · Game 3"),
+								new LocalizedText("T1 Faker giành Chiến Công Đầu",
+										"T1 Faker đã hạ gục GEN Chovy · Ván 3")),
+						new Sent("T1 2킬 달성", "T1 2 Kill vs 0 Kill GEN · 3세트",
+								new LocalizedText("T1 2 kills", "Kills T1 2 vs 0 GEN · Game 3"),
+								new LocalizedText("T1 đạt 2 mạng", "Mạng hạ gục: T1 2 vs 0 GEN · Ván 3")));
+	}
 }

@@ -54,7 +54,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 	Duration batchTimeout = Duration.ofSeconds(120);
 
 	/**
-	 * 토큰 탓이 아닌 실패가 연속으로 이만큼 쌓이면 연결 풀이 망가진 것으로 보고 클라이언트를 갈아 끼운다.
+	 * 토큰 탓이 아닌 실패가 알림 기준으로 연속 이만큼 쌓이면 연결 풀이 망가진 것으로 보고 클라이언트를 갈아 끼운다.
 	 * 2026-11-07 08:46 에 풀이 꼬인 뒤 40시간 동안 모든 발송이 수 ms 만에 전량 실패했다(파드는 멀쩡해 경보도 없었다).
 	 */
 	private static final int WEDGE_THRESHOLD = 3;
@@ -88,7 +88,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 	}
 
 	@Override
-	public MobilePushResult send(List<String> tokens, MobilePushMessage message) {
+	public MobilePushResult send(List<String> tokens, MobilePushMessage message, PushDispatch dispatch) {
 		FirebaseMessaging firebaseMessaging = firebaseMessagingProvider.getIfAvailable();
 		if (firebaseMessaging == null) {
 			throw new IllegalStateException("FCM 발송이 비활성화되어 있습니다.");
@@ -114,11 +114,11 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 				List<String> batchTokens = tokens.subList(start, end);
 				start = end;
 				long batchStartedAt = System.nanoTime();
-				BatchResponse response = sendBatch(firebaseMessaging, batchTokens, message);
+				BatchResponse response = sendBatch(firebaseMessaging, batchTokens, message, dispatch);
 				batchMillis.add(elapsedMillis(batchStartedAt));
 				successCount += response.getSuccessCount();
 				failureCount += response.getFailureCount();
-				observeHealth(response);
+				observeHealth(response, dispatch);
 				collectInvalidTokens(batchTokens, response.getResponses(), invalidTokens);
 				collectSuccessTokens(batchTokens, response.getResponses(), successTokens);
 			}
@@ -141,7 +141,8 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 	private BatchResponse sendBatch(
 			FirebaseMessaging firebaseMessaging,
 			List<String> tokens,
-			MobilePushMessage message) {
+			MobilePushMessage message,
+			PushDispatch dispatch) {
 		MulticastMessage multicastMessage = MulticastMessage.builder()
 				.setNotification(Notification.builder()
 						.setTitle(message.title())
@@ -162,7 +163,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 			// ponytail: 이 묶음의 일부, 그리고 500건 넘는 발송이면 앞서 성공한 묶음까지 호출부가 전원
 			// FAILED 로 남기고 재예약하므로 두 번 받을 수 있다 — 스레드를 영영 잃는 것보다 낫다.
 			// 잦아지면 성공한 묶음 결과는 살려서 돌려준다.
-			recordInfraFailure(e);
+			recordInfraFailure(e, dispatch);
 			throw new IllegalStateException(
 					"FCM 멀티캐스트 응답이 " + batchTimeout.toSeconds() + "초 안에 오지 않았습니다.", e);
 		} catch (InterruptedException e) {
@@ -171,7 +172,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 		} catch (ExecutionException e) {
 			done = true;
 			// 배치 전체가 예외로 끝나는 형태(풀 오류가 SDK 안에서 future 를 터뜨리는 경우)도 인프라 실패다.
-			recordInfraFailure(e);
+			recordInfraFailure(e, dispatch);
 			throw new IllegalStateException("FCM 멀티캐스트 발송에 실패했습니다.", e.getCause());
 		} finally {
 			if (!done) {
@@ -184,7 +185,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 	 * 묶음 결과로 연결 풀 건강을 본다. 성공이 하나라도 있으면 정상, 전원 실패인데 그 이유가 토큰 탓
 	 * (UNREGISTERED 등)이 아니면 인프라 실패로 센다. 토큰이 전부 죽어서 실패한 묶음은 세지 않는다.
 	 */
-	private void observeHealth(BatchResponse response) {
+	private void observeHealth(BatchResponse response, PushDispatch dispatch) {
 		if (response.getSuccessCount() > 0) {
 			consecutiveInfraFailures.set(0);
 			return;
@@ -203,7 +204,7 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 				first = cause;
 			}
 		}
-		recordInfraFailure(first);
+		recordInfraFailure(first, dispatch);
 	}
 
 	private static boolean isTokenError(Exception cause) {
@@ -216,7 +217,11 @@ public class FirebaseMobilePushGateway implements MobilePushGateway {
 				|| code == MessagingErrorCode.SENDER_ID_MISMATCH;
 	}
 
-	private void recordInfraFailure(Exception cause) {
+	/** 알림 한 건은 묶음(언어·500토큰)이 몇 개 실패해도 1회로 센다 — 알림 하나만으로 재생성 문턱에 닿지 않게. */
+	private void recordInfraFailure(Exception cause, PushDispatch dispatch) {
+		if (!dispatch.countInfraFailure()) {
+			return;
+		}
 		int streak = consecutiveInfraFailures.incrementAndGet();
 		if (streak == 1) {
 			// 토큰별 예외는 다른 곳에 안 남아서, 다음에 같은 일이 생기면 원인 확정에 이 줄이 필요하다.

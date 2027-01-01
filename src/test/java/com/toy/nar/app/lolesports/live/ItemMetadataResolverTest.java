@@ -1,5 +1,8 @@
 package com.toy.nar.app.lolesports.live;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.FakeDdragon;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -113,5 +116,26 @@ class ItemMetadataResolverTest {
 
 		assertThat(groups.coreImageUrls()).containsExactly("i1", "i2", "i3", "i4", "i5", "i6");
 		assertThat(groups.questItemImageUrl()).isEqualTo("seventh");
+	}
+
+	private static ItemMetadataResolver resolver(FakeDdragon ddragon) {
+		ItemMetadataResolver resolver = new ItemMetadataResolver(ddragon.webClient());
+		ReflectionTestUtils.setField(resolver, "itemLocale", "ko_KR");
+		ReflectionTestUtils.setField(resolver, "refreshMinutes", 360L);
+		return resolver;
+	}
+
+	private static String boots(String name, String tag) {
+		return "{\"data\":{\"1001\":{\"name\":\"" + name + "\",\"image\":{\"full\":\"1001.png\"},\"tags\":[\"" + tag + "\"]}}}";
+	}
+
+	@Test
+	void 베트남어_표를_쓰고_못_읽으면_한국어_표로_폴백한다() {
+		FakeDdragon ddragon = new FakeDdragon();
+		ddragon.put("ko_KR", "item", boots("장화", "Boots"));
+		assertThat(resolver(ddragon).resolveItemNames(List.of(1001), AppLanguage.VI)).containsExactly("장화");
+
+		ddragon.put("vi_VN", "item", boots("Giày", "Boots"));
+		assertThat(resolver(ddragon).resolveItemNames(List.of(1001), AppLanguage.VI)).containsExactly("Giày");
 	}
 }

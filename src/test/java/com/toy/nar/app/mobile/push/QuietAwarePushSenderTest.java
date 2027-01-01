@@ -111,15 +111,15 @@ class QuietAwarePushSenderTest {
 		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
 		when(deviceRepository.findTokenLanguages(any(), eq(List.of("en"))))
 				.thenReturn(List.of(new DeviceTokenLanguage("loud-b", "en")));
-		when(pushGateway.send(eq(List.of("loud-b")), any()))
+		when(pushGateway.send(eq(List.of("loud-b")), any(), any()))
 				.thenReturn(new MobilePushResult(1, 0, List.of(), List.of("loud-b")));
-		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any()))
+		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any(), any()))
 				.thenReturn(new MobilePushResult(1, 1, List.of("quiet-a"), List.of("loud-a")));
 
 		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), bilingual);
 
-		verify(pushGateway).send(List.of("loud-b"), new MobilePushMessage("Title", "Body", Map.of("type", "TEST")));
-		verify(pushGateway).send(List.of("loud-a", "quiet-a"), bilingual);
+		verify(pushGateway).send(eq(List.of("loud-b")), eq(new MobilePushMessage("Title", "Body", Map.of("type", "TEST"))), any());
+		verify(pushGateway).send(eq(List.of("loud-a", "quiet-a")), eq(bilingual), any());
 		assertThat(outcome.result().successCount()).isEqualTo(2);
 		assertThat(outcome.result().failureCount()).isEqualTo(1);
 		assertThat(outcome.result().successTokens()).containsExactlyInAnyOrder("loud-a", "loud-b");
@@ -158,9 +158,9 @@ class QuietAwarePushSenderTest {
 		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
 		when(deviceRepository.findTokenLanguages(any(), eq(List.of("en"))))
 				.thenReturn(List.of(new DeviceTokenLanguage("loud-b", "en")));
-		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any()))
+		when(pushGateway.send(eq(List.of("loud-a", "quiet-a")), any(), any()))
 				.thenReturn(new MobilePushResult(2, 0, List.of(), List.of("loud-a", "quiet-a")));
-		when(pushGateway.send(eq(List.of("loud-b")), any())).thenThrow(new RuntimeException("timeout"));
+		when(pushGateway.send(eq(List.of("loud-b")), any(), any())).thenThrow(new RuntimeException("timeout"));
 
 		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), bilingual);
 
@@ -185,7 +185,7 @@ class QuietAwarePushSenderTest {
 				new DeviceTokenLanguage("vi-2", "vi"),
 				new DeviceTokenLanguage("en-1", "en"),
 				new DeviceTokenLanguage("vi-1", "vi")));
-		when(pushGateway.send(any(), any())).thenAnswer(invocation -> {
+		when(pushGateway.send(any(), any(), any())).thenAnswer(invocation -> {
 			List<String> tokens = invocation.getArgument(0);
 			return new MobilePushResult(tokens.size(), 0, List.of(), tokens);
 		});
@@ -193,11 +193,11 @@ class QuietAwarePushSenderTest {
 		QuietAwarePushSender.Outcome outcome = sender().send(byMember, TRILINGUAL);
 
 		InOrder order = inOrder(pushGateway);
-		order.verify(pushGateway).send(List.of("ko-1", "ko-2"), TRILINGUAL);
-		order.verify(pushGateway).send(List.of("en-1"), new MobilePushMessage("Title", "Body", Map.of("type", "TEST")));
+		order.verify(pushGateway).send(eq(List.of("ko-1", "ko-2")), eq(TRILINGUAL), any());
+		order.verify(pushGateway).send(eq(List.of("en-1")), eq(new MobilePushMessage("Title", "Body", Map.of("type", "TEST"))), any());
 		// 본문 번역이 없으면 원문 본문.
 		order.verify(pushGateway).send(
-				List.of("vi-1", "vi-2"), new MobilePushMessage("Tiêu đề", "본문", Map.of("type", "TEST")));
+				eq(List.of("vi-1", "vi-2")), eq(new MobilePushMessage("Tiêu đề", "본문", Map.of("type", "TEST"))), any());
 		assertThat(outcome.result().successCount()).isEqualTo(5);
 		assertThat(outcome.result().successTokens()).containsExactly("ko-1", "ko-2", "en-1", "vi-1", "vi-2");
 	}
@@ -207,9 +207,9 @@ class QuietAwarePushSenderTest {
 		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
 		when(deviceRepository.findTokenLanguages(any(), any())).thenReturn(List.of(
 				new DeviceTokenLanguage("loud-b", "en"), new DeviceTokenLanguage("quiet-a", "vi")));
-		when(pushGateway.send(eq(List.of("loud-a")), any())).thenThrow(new RuntimeException("timeout"));
-		when(pushGateway.send(eq(List.of("loud-b")), any())).thenThrow(new RuntimeException("timeout"));
-		when(pushGateway.send(eq(List.of("quiet-a")), any()))
+		when(pushGateway.send(eq(List.of("loud-a")), any(), any())).thenThrow(new RuntimeException("timeout"));
+		when(pushGateway.send(eq(List.of("loud-b")), any(), any())).thenThrow(new RuntimeException("timeout"));
+		when(pushGateway.send(eq(List.of("quiet-a")), any(), any()))
 				.thenReturn(new MobilePushResult(1, 0, List.of(), List.of("quiet-a")));
 
 		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), TRILINGUAL);
@@ -224,9 +224,26 @@ class QuietAwarePushSenderTest {
 		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
 		when(deviceRepository.findTokenLanguages(any(), any()))
 				.thenReturn(List.of(new DeviceTokenLanguage("quiet-a", "vi")));
-		when(pushGateway.send(any(), any())).thenThrow(new IllegalStateException("firebase down"));
+		when(pushGateway.send(any(), any(), any())).thenThrow(new IllegalStateException("firebase down"));
 
 		assertThatThrownBy(() -> sender().send(tokens(), TRILINGUAL))
 				.isInstanceOf(IllegalStateException.class).hasMessage("firebase down");
+	}
+
+	@Test
+	void 언어별_묶음의_무효_토큰을_모두_합친다() {
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(deviceRepository.findTokenLanguages(any(), any())).thenReturn(List.of(
+				new DeviceTokenLanguage("loud-b", "en"), new DeviceTokenLanguage("quiet-a", "vi")));
+		when(pushGateway.send(any(), any(), any())).thenAnswer(invocation -> {
+			List<String> tokens = invocation.getArgument(0);
+			return new MobilePushResult(0, tokens.size(), tokens, List.of());
+		});
+
+		QuietAwarePushSender.Outcome outcome = sender().send(tokens(), TRILINGUAL);
+
+		// 하나라도 빠지면 그 언어의 죽은 토큰이 비활성화되지 않는다.
+		assertThat(outcome.result().invalidTokens()).containsExactly("loud-a", "loud-b", "quiet-a");
+		assertThat(outcome.result().failureCount()).isEqualTo(3);
 	}
 }

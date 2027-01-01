@@ -89,10 +89,11 @@ public class QuietAwarePushSender {
 		List<MobilePushResult> results = new ArrayList<>();
 		RuntimeException error = null;
 		int failedGroups = 0;
+		PushDispatch dispatch = new PushDispatch();
 		for (Map.Entry<AppLanguage, List<String>> group : groups.entrySet()) {
 			List<String> groupTokens = group.getValue();
 			try {
-				results.add(pushGateway.send(groupTokens, message.in(group.getKey())));
+				results.add(pushGateway.send(groupTokens, message.in(group.getKey()), dispatch));
 			} catch (RuntimeException e) {
 				log.warn("[push] {} 묶음 발송 실패 tokens={}: {}", group.getKey(), groupTokens.size(), e.getMessage());
 				if (error != null && error != e) {
