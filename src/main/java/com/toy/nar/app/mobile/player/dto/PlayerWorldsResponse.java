@@ -1,7 +1,7 @@
 package com.toy.nar.app.mobile.player.dto;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.toy.nar.common.i18n.EnglishText;
+import com.toy.nar.common.i18n.DisplayText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.OffsetDateTime;
@@ -38,12 +38,12 @@ public record PlayerWorldsResponse(
 			OffsetDateTime playedAt,
 			boolean win,
 			@Schema(description = "스테이지. 스위스면 이 선수 팀 기준 라운드. 평점 없는 세트는 모름(null)", example = "스위스 3라운드")
-			@JsonSerialize(using = EnglishText.class) String stage,
+			@JsonSerialize(using = DisplayText.class) String stage,
 			@Schema(description = "해외 팀은 CSV 에 코드·로고가 없기도 하다. 그때는 팀 이름으로 그린다")
 			String opponentTeamCode,
 			String opponentTeamName,
 			String opponentTeamImageUrl,
-			@JsonSerialize(using = EnglishText.class) String championName,
+			@JsonSerialize(using = DisplayText.class) String championName,
 			String championImageUrl,
 			int kills,
 			int deaths,
@@ -54,7 +54,7 @@ public record PlayerWorldsResponse(
 	}
 
 	public record Champion(
-			@JsonSerialize(using = EnglishText.class) String championName,
+			@JsonSerialize(using = DisplayText.class) String championName,
 			String championImageUrl,
 			int soloWins,
 			int soloLosses,
@@ -86,7 +86,7 @@ public record PlayerWorldsResponse(
 			String comment,
 			String opponentTeamCode,
 			@Schema(example = "스위스 3라운드")
-			@JsonSerialize(using = EnglishText.class) String stage,
+			@JsonSerialize(using = DisplayText.class) String stage,
 			@Schema(description = "리그 코드. 매치 매핑이 없는 평점이면 null", example = "LCK")
 			String leagueName,
 			OffsetDateTime createdAt) {

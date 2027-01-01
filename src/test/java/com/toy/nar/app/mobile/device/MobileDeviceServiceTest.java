@@ -91,6 +91,11 @@ class MobileDeviceServiceTest {
 			assertThat(device.getLanguage()).isEqualTo("en");
 			register(request, "ko-KR", Locale.KOREA);
 			assertThat(device.getLanguage()).isEqualTo("ko");
+			register(request, "vi-VN,vi;q=0.9,en;q=0.8", Locale.forLanguageTag("vi-VN"));
+			assertThat(device.getLanguage()).isEqualTo("vi");
+			// 지원하지 않는 언어는 한국어.
+			register(request, "ja-JP", Locale.JAPAN);
+			assertThat(device.getLanguage()).isEqualTo("ko");
 		} finally {
 			RequestContextHolder.resetRequestAttributes();
 			LocaleContextHolder.resetLocaleContext();

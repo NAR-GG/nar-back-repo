@@ -2,7 +2,7 @@ package com.toy.nar.app.lolesports.live;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.toy.nar.common.i18n.EnglishText;
+import com.toy.nar.common.i18n.AppLanguage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,7 +55,12 @@ public class RuneMetadataResolver {
 			5001, "Health", 5011, "Health Scaling", 5013, "Tenacity and Slow Resist", 5002, "Armor",
 			5003, "Magic Resist", 5012, "Resist Scaling");
 
-	private static final String ENGLISH_LOCALE = "en_US";
+	/** 파편 베트남어명(롤 클라이언트 vi_VN 표기). 5001·5011 은 영어 표처럼 위 수치 표기에 이름을 맞춘다. */
+	private static final Map<Integer, String> SHARD_NAMES_VI = Map.of(
+			5008, "Sức Mạnh Thích Ứng", 5005, "Tốc Độ Đánh", 5007, "Điểm Hồi Kỹ Năng", 5010, "Tốc Độ Di Chuyển",
+			5001, "Máu", 5011, "Máu Tăng Tiến", 5013, "Kháng Hiệu Ứng và Kháng Làm Chậm", 5002, "Giáp",
+			5003, "Kháng Phép", 5012, "Chống Chịu Gia Tăng");
+
 
 	private final WebClient webClient;
 	private final ObjectMapper objectMapper;
@@ -66,30 +71,30 @@ public class RuneMetadataResolver {
 	@Value("${lolesports.live.rune-refresh-minutes:360}")
 	private long refreshMinutes;
 
-	/** 로케일(ko_KR·en_US)별 한 벌. 영어는 영어 요청이 처음 올 때 적재한다. */
+	/** 로케일(ko_KR·en_US·vi_VN)별 한 벌. 번역 표는 그 언어 요청이 처음 올 때 적재한다. */
 	private final Map<String, Catalog> catalogByLocale = new ConcurrentHashMap<>();
 	private final Map<String, Instant> loadedAtByLocale = new ConcurrentHashMap<>();
 	private final Map<String, Instant> triedAtByLocale = new ConcurrentHashMap<>();
 
 	/** 요청 언어(Accept-Language) 이름. */
 	public String resolveStyleName(Integer styleId) {
-		return resolveStyleName(styleId, EnglishText.isEnglish());
+		return resolveStyleName(styleId, AppLanguage.current());
 	}
 
-	/** 저장·공유되는 값(라이브 상태 집계)은 요청 언어와 무관하게 english=false 로 부른다. */
-	public String resolveStyleName(Integer styleId, boolean english) {
+	/** 저장·공유되는 값(라이브 상태 집계)은 요청 언어와 무관하게 한국어(KO)로 부른다. */
+	public String resolveStyleName(Integer styleId, AppLanguage language) {
 		if (styleId == null) {
 			return null;
 		}
-		return ensureLoaded(english).styleName(styleId);
+		return ensureLoaded(language).styleName(styleId);
 	}
 
 	public List<String> resolveRuneNames(List<Integer> runeIds) {
-		return resolveRuneNames(runeIds, EnglishText.isEnglish());
+		return resolveRuneNames(runeIds, AppLanguage.current());
 	}
 
-	public List<String> resolveRuneNames(List<Integer> runeIds, boolean english) {
-		Catalog catalog = ensureLoaded(english);
+	public List<String> resolveRuneNames(List<Integer> runeIds, AppLanguage language) {
+		Catalog catalog = ensureLoaded(language);
 		List<String> names = new ArrayList<>();
 		for (Integer runeId : runeIds) {
 			if (runeId != null) {
@@ -120,7 +125,7 @@ public class RuneMetadataResolver {
 		if (perksJson == null || perksJson.isBlank() || "{}".equals(perksJson)) {
 			return null;
 		}
-		Catalog catalog = ensureLoaded(EnglishText.isEnglish());
+		Catalog catalog = ensureLoaded(AppLanguage.current());
 		try {
 			JsonNode node = objectMapper.readTree(perksJson);
 			Integer primaryStyleId = node.path("styleId").isNumber() ? node.path("styleId").asInt() : null;
@@ -137,6 +142,14 @@ public class RuneMetadataResolver {
 		}
 	}
 
+	private static String unknownShardName(AppLanguage language, int id) {
+		return switch (language) {
+			case KO -> "파편-";
+			case EN -> "Shard-";
+			case VI -> "Mảnh-";
+		} + id;
+	}
+
 	/** 분류 본문. 네트워크 로드와 분리해 단위 테스트한다. */
 	static RuneBuild assemble(Integer primaryStyleId, Integer subStyleId, List<Integer> perks, Catalog catalog) {
 		List<Integer> primaryIds = new ArrayList<>();
@@ -146,7 +159,7 @@ public class RuneMetadataResolver {
 		for (Integer id : perks) {
 			if (id >= 5000 && id < 6000) {
 				Shard shard = catalog.shard(id);
-				shards.add(shard != null ? shard : new Shard((catalog.english() ? "Shard-" : "파편-") + id, null, null));
+				shards.add(shard != null ? shard : new Shard(unknownShardName(catalog.language(), id), null, null));
 				continue;
 			}
 			Integer styleId = catalog.runeStyleById.get(id);
@@ -192,22 +205,22 @@ public class RuneMetadataResolver {
 
 
 	/**
-	 * 언어별 표. 영어 표를 못 얻었으면 한국어 표로 폴백한다(빈 표면 아이콘 칸까지 비므로).
+	 * 언어별 표. 번역 표를 못 얻었으면 한국어 표로 폴백한다(빈 표면 아이콘 칸까지 비므로).
 	 * 실패한 적재는 1분 뒤에 다시 시도한다 — 실패 중 요청마다 ddragon 을 동기 호출하지 않게.
 	 */
-	private Catalog ensureLoaded(boolean english) {
-		String locale = english ? ENGLISH_LOCALE : runeLocale;
+	private Catalog ensureLoaded(AppLanguage language) {
+		String locale = language == AppLanguage.KO ? runeLocale : language.ddragonLocale();
 		if (!fresh(locale)) {
 			synchronized (this) {
 				if (!fresh(locale)) {
 					triedAtByLocale.put(locale, Instant.now());
-					loadFromDataDragon(locale);
+					loadFromDataDragon(locale, language);
 				}
 			}
 		}
 		Catalog catalog = catalogByLocale.get(locale);
 		if (catalog == null) {
-			return english ? ensureLoaded(false) : Catalog.empty();
+			return language == AppLanguage.KO ? Catalog.empty() : ensureLoaded(AppLanguage.KO);
 		}
 		return catalog;
 	}
@@ -219,7 +232,7 @@ public class RuneMetadataResolver {
 				|| (tried != null && Duration.between(tried, Instant.now()).toMinutes() < 1);
 	}
 
-	private void loadFromDataDragon(String runeLocale) {
+	private void loadFromDataDragon(String runeLocale, AppLanguage language) {
 		try {
 			JsonNode versions = webClient.get()
 					.uri("https://ddragon.leagueoflegends.com/api/versions.json")
@@ -245,7 +258,7 @@ public class RuneMetadataResolver {
 				return;
 			}
 
-			Catalog loaded = Catalog.empty(ENGLISH_LOCALE.equals(runeLocale));
+			Catalog loaded = Catalog.empty(language);
 			for (JsonNode style : runeTrees) {
 				int styleId = style.path("id").asInt(-1);
 				if (styleId <= 0) {
@@ -301,24 +314,29 @@ public class RuneMetadataResolver {
 			Map<Integer, String> runeDescriptionsById,
 			Map<Integer, Integer> runeStyleById,
 			Map<Integer, Integer> runeSlotById,
-			boolean english) {
+			AppLanguage language) {
 
 		static Catalog empty() {
-			return empty(false);
+			return empty(AppLanguage.KO);
 		}
 
-		static Catalog empty(boolean english) {
+		static Catalog empty(AppLanguage language) {
 			return new Catalog(new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(),
-					new HashMap<>(), new HashMap<>(), new HashMap<>(), english);
+					new HashMap<>(), new HashMap<>(), new HashMap<>(), language);
 		}
 
 		/** 이 언어의 파편. 모르는 id 면 null. */
 		Shard shard(int id) {
 			Shard shard = STAT_SHARDS.get(id);
-			if (shard == null || !english) {
-				return shard;
+			if (shard == null) {
+				return null;
 			}
-			return new Shard(SHARD_NAMES_EN.getOrDefault(id, shard.name()), shard.iconUrl(), shard.label());
+			String name = switch (language) {
+				case KO -> shard.name();
+				case EN -> SHARD_NAMES_EN.getOrDefault(id, shard.name());
+				case VI -> SHARD_NAMES_VI.getOrDefault(id, shard.name());
+			};
+			return new Shard(name, shard.iconUrl(), shard.label());
 		}
 
 		boolean isEmpty() {

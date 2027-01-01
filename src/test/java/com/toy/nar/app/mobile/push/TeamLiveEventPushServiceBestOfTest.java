@@ -1,5 +1,10 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.domain.participant.entity.Team;
+import com.toy.nar.domain.participant.entity.TeamExternalIdentity;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
+import java.util.Map;
 import com.toy.nar.app.lolesports.NaverEsportsScoreClient;
 import com.toy.nar.app.lolesports.WorldsService;
 import com.toy.nar.app.lolesports.repository.LeagueMatch;
@@ -165,5 +170,72 @@ class TeamLiveEventPushServiceBestOfTest {
 		service.notifyMatchEvent("SET_START", "m1", 4, null, null, "OK저축은행 브리온", "DN SOOPers");
 
 		assertThat(captureSentMessage().data()).containsEntry("bestOf", "5");
+	}
+
+	@Test
+	@DisplayName("세트 알림은 영어·베트남어 문구를 함께 싣는다")
+	void carriesTranslations() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(3, 1, 1)));
+
+		service.notifyMatchEvent("SET_END", "m1", 2, null, null, "BRO", "DNS");
+
+		assertThat(captureSentMessage().translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("BRO vs DNS Game 2 ended", "OK저축은행 브리온 1 vs 1 DN SOOPers · Game 2 ended"),
+				AppLanguage.VI, new LocalizedText("BRO vs DNS: Ván 2 đã kết thúc",
+						"OK저축은행 브리온 1 vs 1 DN SOOPers · Ván 2 đã kết thúc")));
+	}
+
+	@Test
+	@DisplayName("Bo1 시작은 베트남어로 Trận đấu 로 표기한다")
+	void bo1StartInVietnamese() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(1, 0, 0)));
+
+		service.notifyMatchEvent("SET_START", "m1", 1, null, null, "BRO", "DNS");
+
+		assertThat(captureSentMessage().translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("BRO vs DNS Match started", "BRO vs DNS · Match started"),
+				AppLanguage.VI, new LocalizedText("BRO vs DNS: Trận đấu đã bắt đầu", "BRO vs DNS · Trận đấu đã bắt đầu")));
+	}
+
+	/** 경기 예약 구독자를 비우고 T1 팀 구독자 한 명만 둔다. */
+	private MobilePushMessage teamSubscriberStartMessage(int bestOf) {
+		Team team = org.mockito.Mockito.mock(Team.class);
+		when(team.getId()).thenReturn(10L);
+		when(team.getCode()).thenReturn("T1");
+		when(teamExternalIdentityRepository.findBySourceAndExternalTeamId(anyString(), org.mockito.ArgumentMatchers.eq("t1")))
+				.thenReturn(Optional.of(TeamExternalIdentity.builder()
+						.source("LOLESPORTS").externalTeamId("t1").team(team).build()));
+		List<MemberDevice> subscribers = deviceRepository.findActiveDevicesBySubscribedMatchId("m1", "SET_START", null);
+		when(deviceRepository.findActiveDevicesBySubscribedMatchId(anyString(), anyString(), any())).thenReturn(List.of());
+		when(deviceRepository.findActiveDevicesBySubscribedTeamId(any(), anyString(), any())).thenReturn(subscribers);
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(bestOf, 0, 0)));
+
+		service.notifyMatchEvent("SET_START", "m1", 1, "t1", null, "T1", "GEN");
+
+		return captureSentMessage();
+	}
+
+	@Test
+	@DisplayName("팀 구독자의 세트 시작 제목은 세트 번호 없이 팀명으로 표기한다")
+	void teamSubscriberStartTitle() {
+		MobilePushMessage message = teamSubscriberStartMessage(3);
+
+		assertThat(message.title()).isEqualTo("T1 세트 시작");
+		assertThat(message.body()).isEqualTo("T1 vs GEN · 1세트 시작");
+		assertThat(message.translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("T1 game started", "T1 vs GEN · Game 1 started"),
+				AppLanguage.VI, new LocalizedText("T1: Ván đấu đã bắt đầu", "T1 vs GEN · Ván 1 đã bắt đầu")));
+	}
+
+	@Test
+	@DisplayName("단판이면 팀 구독자의 시작 제목은 경기 시작으로 표기한다")
+	void teamSubscriberBo1StartTitle() {
+		MobilePushMessage message = teamSubscriberStartMessage(1);
+
+		assertThat(message.title()).isEqualTo("T1 경기 시작");
+		assertThat(message.body()).isEqualTo("T1 vs GEN · 경기 시작");
+		assertThat(message.translations()).isEqualTo(Map.of(
+				AppLanguage.EN, new LocalizedText("T1 match started", "T1 vs GEN · Match started"),
+				AppLanguage.VI, new LocalizedText("T1: Trận đấu đã bắt đầu", "T1 vs GEN · Trận đấu đã bắt đầu")));
 	}
 }

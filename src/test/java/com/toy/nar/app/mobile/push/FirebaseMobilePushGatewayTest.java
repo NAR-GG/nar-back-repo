@@ -1,5 +1,8 @@
 package com.toy.nar.app.mobile.push;
 
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.domain.member.repository.DeviceTokenLanguage;
+import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import com.google.api.core.ApiFutures;
 import com.google.api.core.SettableApiFuture;
 import com.google.firebase.messaging.AndroidConfig;
@@ -278,5 +281,58 @@ class FirebaseMobilePushGatewayTest {
 		}
 
 		verify(notificationService).sendSchedulerWarningNotification(any(), org.mockito.ArgumentMatchers.contains("재생성도 실패"));
+	}
+
+	@Test
+	@DisplayName("알림 한 건의 ko·en·vi 묶음이 모두 실패해도 1회로 센다 — 알림 3건이 연속 실패해야 갈아 끼운다")
+	void 언어_묶음이_모두_실패해도_알림당_한_번만_센다() {
+		FirebaseMessaging broken = mock(FirebaseMessaging.class);
+		when(firebaseMessagingProvider.getIfAvailable()).thenReturn(broken);
+		SettableApiFuture<BatchResponse> failed = SettableApiFuture.create();
+		failed.setException(new IllegalStateException("pool"));
+		when(broken.sendEachForMulticastAsync(any(MulticastMessage.class))).thenReturn(failed);
+		int[] rebuilds = {0};
+		gateway.rebuilder = () -> {
+			rebuilds[0]++;
+			return broken;
+		};
+		MemberDeviceRepository devices = mock(MemberDeviceRepository.class);
+		when(devices.findTokenLanguages(any(), any())).thenReturn(List.of(
+				new DeviceTokenLanguage("en", "en"), new DeviceTokenLanguage("vi", "vi")));
+		QuietAwarePushSender sender = new QuietAwarePushSender(gateway, mock(QuietHoursResolver.class), devices);
+		MobilePushMessage message = MobilePushMessage.localized(AppLanguage::code, AppLanguage::code, Map.of());
+		Map<Long, List<String>> tokens = Map.of(1L, List.of("ko", "en", "vi"));
+
+		for (int i = 0; i < 2; i++) {
+			assertThatThrownBy(() -> sender.send(tokens, message)).isInstanceOf(IllegalStateException.class);
+		}
+		verify(broken, times(6)).sendEachForMulticastAsync(any(MulticastMessage.class));
+		assertThat(rebuilds[0]).isZero();
+
+		assertThatThrownBy(() -> sender.send(tokens, message)).isInstanceOf(IllegalStateException.class);
+		assertThat(rebuilds[0]).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("예외 없이 전원 실패로 돌아온 묶음도, 500건을 넘겨 나뉜 묶음도 알림당 한 번만 센다")
+	void 여러_묶음의_전원_실패도_알림당_한_번만_센다() {
+		FirebaseMessaging broken = mock(FirebaseMessaging.class);
+		when(firebaseMessagingProvider.getIfAvailable()).thenReturn(broken);
+		when(broken.sendEachForMulticastAsync(any(MulticastMessage.class)))
+				.thenAnswer(invocation -> ApiFutures.immediateFuture(allFailed(null, 1)));
+		int[] rebuilds = {0};
+		gateway.rebuilder = () -> {
+			rebuilds[0]++;
+			return broken;
+		};
+		List<String> tokens = java.util.stream.IntStream.range(0, 1_500).mapToObj(i -> "t" + i).toList();
+		MobilePushMessage message = new MobilePushMessage("t", "b", Map.of());
+
+		gateway.send(tokens, message);
+		gateway.send(tokens, message);
+		assertThat(rebuilds[0]).isZero();
+
+		gateway.send(tokens, message);
+		assertThat(rebuilds[0]).isEqualTo(1);
 	}
 }

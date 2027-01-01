@@ -2,6 +2,7 @@ package com.toy.nar.app.community.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -10,6 +11,8 @@ import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.app.mobile.push.MobilePushGateway;
 import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.app.mobile.push.QuietAwarePushSender;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.community.repository.CommunityInteractionRepository;
 import com.toy.nar.domain.member.entity.MemberDevice;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
@@ -60,9 +63,20 @@ public class CommunityLikeNotifier {
 					"type", MemberNotificationType.COMMUNITY_LIKE.name(),
 					"postId", String.valueOf(event.postId()));
 
+			String actor = event.actorNickname();
+			Function<AppLanguage, String> inboxTitle = language -> actor + switch (language) {
+				case KO -> "님이 내 글을 좋아해요";
+				case EN -> " liked your post";
+				case VI -> " đã thích bài viết của bạn";
+			};
+			Function<AppLanguage, String> pushTitle = language -> actor + switch (language) {
+				case KO -> "님이 좋아요를 눌렀습니다";
+				case EN -> " liked your post";
+				case VI -> " đã thích bài viết của bạn";
+			};
+			// 본문은 사용자 글 제목이라 언어와 무관하다 — 제목만 옮긴다.
 			notificationService.record(target, MemberNotificationType.COMMUNITY_LIKE,
-					event.actorNickname() + "님이 내 글을 좋아해요", event.postTitle(), data,
-					event.actorNickname() + " liked your post", null);
+					inboxTitle.apply(AppLanguage.KO), event.postTitle(), data, LocalizedText.titles(inboxTitle));
 
 			if (!pushGateway.isAvailable()) {
 				return;
@@ -74,8 +88,8 @@ public class CommunityLikeNotifier {
 				return;
 			}
 			quietAwarePushSender.send(Map.of(target, tokens),
-					new MobilePushMessage(event.actorNickname() + "님이 좋아요를 눌렀습니다",
-							event.postTitle(), data, event.actorNickname() + " liked your post", null));
+					new MobilePushMessage(pushTitle.apply(AppLanguage.KO), event.postTitle(), data,
+							LocalizedText.titles(pushTitle)));
 		} catch (Exception e) {
 			log.warn("[community] 좋아요 알림 발송 실패 postId={}", event.postId(), e);
 		}

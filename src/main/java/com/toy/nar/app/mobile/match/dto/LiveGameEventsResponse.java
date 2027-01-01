@@ -1,7 +1,7 @@
 package com.toy.nar.app.mobile.match.dto;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.toy.nar.common.i18n.EnglishText;
+import com.toy.nar.common.i18n.DisplayText;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.List;
@@ -39,7 +39,7 @@ public record LiveGameEventsResponse(
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record Participant(
 			String playerName,
-			@JsonSerialize(using = EnglishText.class) String championName,
+			@JsonSerialize(using = DisplayText.class) String championName,
 			String championImageUrl,
 			String teamSide) {
 	}

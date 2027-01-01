@@ -9,13 +9,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.app.mobile.push.MobilePushGateway;
+import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.app.mobile.push.QuietAwarePushSender;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.community.repository.CommunityInteractionRepository;
+import com.toy.nar.domain.member.entity.MemberDevice;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 
@@ -44,13 +49,33 @@ class CommunityCommentNotifierTest {
 		notifier.onCommentCreated(event(2L, null, 7L));
 
 		verify(notifications).record(eq(2L), eq(MemberNotificationType.COMMUNITY_COMMENT),
-				any(), any(), any(), any(), any());
+				any(), any(), any(), any());
+	}
+
+	@Test
+	void 알림함과_푸시에_영어_베트남어_제목을_싣고_본문은_원문이다() {
+		MemberDevice device = mock(MemberDevice.class);
+		when(device.getFcmToken()).thenReturn("token");
+		when(devices.findByMember_IdAndActiveTrue(2L)).thenReturn(List.of(device));
+		when(gateway.isAvailable()).thenReturn(true);
+
+		notifier.onCommentCreated(event(2L, null, 7L));
+
+		Map<String, String> data = Map.of("type", "COMMUNITY_COMMENT", "postId", "1", "commentId", "10");
+		verify(notifications).record(2L, MemberNotificationType.COMMUNITY_COMMENT,
+				"작성자#0001님이 내 글에 댓글을 남겼어요", "댓글 내용", data, Map.of(
+						AppLanguage.EN, new LocalizedText("작성자#0001 commented on your post", null),
+						AppLanguage.VI, new LocalizedText("작성자#0001 đã bình luận về bài viết của bạn", null)));
+		verify(quietSender).send(Map.of(2L, List.of("token")), new MobilePushMessage(
+				"작성자#0001님이 댓글을 남겼습니다", "댓글 내용", data, Map.of(
+						AppLanguage.EN, new LocalizedText("작성자#0001 commented", null),
+						AppLanguage.VI, new LocalizedText("작성자#0001 đã bình luận", null))));
 	}
 
 	@Test
 	void 자기_글에_단_댓글은_알림이_없다() {
 		notifier.onCommentCreated(event(7L, null, 7L));
-		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -61,9 +86,9 @@ class CommunityCommentNotifierTest {
 		notifier.onCommentCreated(event(2L, 2L, 7L));
 
 		verify(notifications).record(eq(2L), eq(MemberNotificationType.COMMUNITY_REPLY),
-				any(), any(), any(), any(), any());
+				any(), any(), any(), any());
 		verify(notifications, never()).record(any(), eq(MemberNotificationType.COMMUNITY_COMMENT),
-				any(), any(), any(), any(), any());
+				any(), any(), any(), any());
 	}
 
 	@Test
@@ -73,7 +98,7 @@ class CommunityCommentNotifierTest {
 
 		notifier.onCommentCreated(event(2L, null, 7L));
 
-		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -82,6 +107,6 @@ class CommunityCommentNotifierTest {
 
 		notifier.onCommentCreated(event(2L, null, 7L));
 
-		verify(notifications, never()).record(any(), any(), any(), any(), any(), any(), any());
+		verify(notifications, never()).record(any(), any(), any(), any(), any(), any());
 	}
 }

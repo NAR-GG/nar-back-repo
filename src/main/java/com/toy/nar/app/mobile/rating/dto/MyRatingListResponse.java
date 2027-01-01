@@ -1,7 +1,7 @@
 package com.toy.nar.app.mobile.rating.dto;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.toy.nar.common.i18n.EnglishText;
+import com.toy.nar.common.i18n.DisplayText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -25,7 +25,7 @@ public record MyRatingListResponse(
 			String playerImageUrl,
 			String teamSide,
 			String role,
-			@JsonSerialize(using = EnglishText.class) String championName,
+			@JsonSerialize(using = DisplayText.class) String championName,
 			int rating,
 			String comment,
 			LocalDateTime createdAt,
@@ -48,7 +48,7 @@ public record MyRatingListResponse(
 			@Schema(description = "세트 순서(1부터 시작). 세트를 특정할 수 없으면 null", example = "2", nullable = true)
 			Integer gameOrder,
 			String leagueName,
-			@JsonSerialize(using = EnglishText.class) String matchTitle,
+			@JsonSerialize(using = DisplayText.class) String matchTitle,
 			String blueTeamCode,
 			String redTeamCode,
 			@Schema(description = "경기 일시(KST)", example = "2026-04-01T18:00:00")

@@ -43,7 +43,7 @@ public class MobileScheduleController {
 		// 실측 101건이 전부 서버까지 들어왔다. 서버 캐시가 실효 방어선이다.
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(Duration.ofHours(1)))
-				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(EnglishText)
+				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(DisplayText)
 				.body(mobileScheduleCacheableService.getFilters(league));
 	}
 
@@ -62,7 +62,7 @@ public class MobileScheduleController {
 		// 앱 첫 화면이 진입 즉시 부르는 응답. 마킹용 날짜/경기 수라 30초 지연은 눈에 띄지 않는다.
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(Duration.ofSeconds(30)))
-				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(EnglishText)
+				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(DisplayText)
 				.body(mobileScheduleCacheableService.getCalendar(month, league, teamId, offset));
 	}
 

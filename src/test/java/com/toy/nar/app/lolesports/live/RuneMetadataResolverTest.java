@@ -1,5 +1,9 @@
 package com.toy.nar.app.lolesports.live;
 
+import com.toy.nar.common.i18n.FakeDdragon;
+import org.springframework.test.util.ReflectionTestUtils;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.toy.nar.common.i18n.AppLanguage;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -97,11 +101,44 @@ class RuneMetadataResolverTest {
 
 	@Test
 	void 영어_표는_파편도_영어명() {
-		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(true);
+		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(AppLanguage.EN);
 		assertThat(c.runeName(5008)).isEqualTo("Adaptive Force +9");
 		RuneMetadataResolver.RuneBuild build = RuneMetadataResolver.assemble(null, null, List.of(5005), c);
 		assertThat(build.shards()).containsExactly(new RuneMetadataResolver.Shard("Attack Speed",
 				"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmodsattackspeedicon.png",
 				"+10%"));
+	}
+
+	@Test
+	void 베트남어_표는_파편도_베트남어명() {
+		RuneMetadataResolver.Catalog c = RuneMetadataResolver.Catalog.empty(AppLanguage.VI);
+		assertThat(c.runeName(5008)).isEqualTo("Sức Mạnh Thích Ứng +9");
+		assertThat(RuneMetadataResolver.assemble(null, null, List.of(5999), c).shards().get(0).name()).isEqualTo("Mảnh-5999");
+	}
+
+	private static RuneMetadataResolver resolver(FakeDdragon ddragon) {
+		RuneMetadataResolver resolver = new RuneMetadataResolver(ddragon.webClient(), new ObjectMapper());
+		ReflectionTestUtils.setField(resolver, "runeLocale", "ko_KR");
+		ReflectionTestUtils.setField(resolver, "refreshMinutes", 360L);
+		return resolver;
+	}
+
+	private static String runes(String style, String rune) {
+		return "[{\"id\":8100,\"name\":\"" + style + "\",\"icon\":\"s.png\",\"slots\":[{\"runes\":[{\"id\":8112,\"name\":\""
+				+ rune + "\",\"icon\":\"r.png\",\"shortDesc\":\"d\"}]}]}]";
+	}
+
+	@Test
+	void 베트남어_표를_쓰고_못_읽으면_한국어_표로_폴백한다() {
+		FakeDdragon ddragon = new FakeDdragon();
+		ddragon.put("ko_KR", "runesReforged", runes("지배", "감전"));
+		RuneMetadataResolver fallback = resolver(ddragon);
+		assertThat(fallback.resolveStyleName(8100, AppLanguage.VI)).isEqualTo("지배");
+		assertThat(fallback.resolveRuneNames(List.of(8112), AppLanguage.VI)).containsExactly("감전");
+
+		ddragon.put("vi_VN", "runesReforged", runes("Áp Đảo", "Sốc Điện"));
+		RuneMetadataResolver loaded = resolver(ddragon);
+		assertThat(loaded.resolveStyleName(8100, AppLanguage.VI)).isEqualTo("Áp Đảo");
+		assertThat(loaded.resolveRuneNames(List.of(8112), AppLanguage.VI)).containsExactly("Sốc Điện");
 	}
 }

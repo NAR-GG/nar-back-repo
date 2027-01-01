@@ -48,7 +48,7 @@ public class MemberDevice {
 	@Column(name = "active", nullable = false)
 	private boolean active;
 
-	/** 푸시 문구 언어("en" | "ko"). 등록 요청의 Accept-Language 로 채운다. null 은 옛 등록 = 한국어. */
+	/** 푸시 문구 언어("ko" | "en" | "vi", {@code AppLanguage.code()}). 등록 요청의 Accept-Language 로 채운다. null 은 옛 등록 = 한국어. */
 	@Column(name = "language", length = 8)
 	private String language;
 

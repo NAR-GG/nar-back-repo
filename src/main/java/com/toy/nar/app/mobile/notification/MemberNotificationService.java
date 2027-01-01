@@ -1,6 +1,8 @@
 package com.toy.nar.app.mobile.notification;
 
 import com.toy.nar.app.mobile.notification.dto.MemberNotificationListResponse;
+import com.toy.nar.common.i18n.AppLanguage;
+import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.member.entity.Member;
 import com.toy.nar.domain.member.entity.MemberNotification;
 import com.toy.nar.domain.member.entity.MemberNotificationGroup;
@@ -40,10 +42,10 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data) {
-		record(memberId, type, title, body, data, null, null);
+		record(memberId, type, title, body, data, Map.of());
 	}
 
-	/** {@code titleEn}·{@code bodyEn} 은 영어 앱이 볼 문구. null 이면 한국어 문구를 보여 준다. */
+	/** {@code translations} 는 언어별 앱이 볼 문구. 없는 언어는 한국어 문구를 보여 준다. */
 	@Transactional
 	public void record(
 			Long memberId,
@@ -51,13 +53,12 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data,
-			String titleEn,
-			String bodyEn) {
+			Map<AppLanguage, LocalizedText> translations) {
 		if (memberId == null || type == null || title == null) {
 			return;
 		}
 		Member member = memberRepository.getReferenceById(memberId);
-		notificationRepository.save(new MemberNotification(member, type, title, body, data, titleEn, bodyEn));
+		notificationRepository.save(new MemberNotification(member, type, title, body, data, translations));
 	}
 
 	/**
@@ -77,7 +78,7 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data) {
-		recordAll(memberIds, type, title, body, data, null, null);
+		recordAll(memberIds, type, title, body, data, Map.of());
 	}
 
 	@Transactional
@@ -87,9 +88,8 @@ public class MemberNotificationService {
 			String title,
 			String body,
 			Map<String, String> data,
-			String titleEn,
-			String bodyEn) {
-		notificationRepository.insertAll(memberIds, type, title, body, data, titleEn, bodyEn);
+			Map<AppLanguage, LocalizedText> translations) {
+		notificationRepository.insertAll(memberIds, type, title, body, data, translations);
 	}
 
 	/**

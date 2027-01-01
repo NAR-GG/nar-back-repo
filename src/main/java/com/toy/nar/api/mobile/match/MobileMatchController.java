@@ -96,7 +96,7 @@ public class MobileMatchController {
 		// 시작돼도 앱에 5분 늦게 보이므로 30초로 제한한다.
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(Duration.ofSeconds(30)))
-				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(EnglishText)
+				.varyBy(HttpHeaders.ACCEPT_LANGUAGE) // 응답이 언어마다 다르다(DisplayText)
 				.body(mobileScheduleService.getMatchGames(matchId));
 	}
 }
