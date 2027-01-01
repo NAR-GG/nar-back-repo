@@ -14,9 +14,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 알림 잠자기를 반영해 멀티캐스트한다.
+ * 알림 잠자기·전체 푸시 끄기·일시 정지를 반영해 멀티캐스트한다.
  *
- * <p>잠자기 시간대 회원에게는 <b>푸시를 아예 보내지 않고</b> 건너뛴다. 소리만 죽여 OS 알림창에
+ * <p>잠자기 시간대이거나 푸시를 끈·멈춘 회원에게는 <b>푸시를 아예 보내지 않고</b> 건너뛴다. 소리만 죽여 OS 알림창에
  * 조용히 쌓는 방식도 가능했지만, 아침에 알림창이 밤 알림으로 도배되는 게 문의 원문("밤에도
  * 너무 많이 온다")과 어긋난다. 알림함(마이구독 피드)에는 그대로 기록되므로 앱을 열면 다 보인다.</p>
  *
@@ -36,7 +36,7 @@ public class QuietAwarePushSender {
 	 * 발송 결과.
 	 *
 	 * @param result           실제로 발송한 건의 결과. 건너뛴 회원은 여기 없다.
-	 * @param skippedMemberIds 잠자기라 발송하지 않은 회원. 호출처가 알림함에만 기록하고
+	 * @param skippedMemberIds 잠자기·푸시 끔·일시 정지라 발송하지 않은 회원. 호출처가 알림함에만 기록하고
 	 *                         재예약되지 않게 마감해야 한다.
 	 */
 	public record Outcome(MobilePushResult result, List<Long> skippedMemberIds) {
