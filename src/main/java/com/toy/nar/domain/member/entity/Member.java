@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,6 +18,8 @@ import java.util.stream.Collectors;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
+// 바뀐 칸만 UPDATE 한다. 전 칸을 쓰면 겹친 설정 저장(전체 끄기·일시 정지·잠자기)이 서로를 옛 값으로 되돌린다.
+@DynamicUpdate
 @Entity
 @Table(name = "member")
 @Getter
