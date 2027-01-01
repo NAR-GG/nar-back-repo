@@ -36,6 +36,8 @@
 - `playerId` 는 솔랭 알림에만 있다. `type=SET_END&playerId=383` 이나 `group=MATCH&playerId=383` 은 항상 빈 목록이다.
   PR 509 의 현재 화면은 타입 칩과 선수 칩을 **OR** 로 합치므로(`matchesFilter`), '전체'에서 두 칩을 함께 고르는 UI 를
   유지하면 이 API 한 번으로 표현할 수 없다.
+- 빈 값(`type=`, `group=`, `playerId=`, `unreadOnly=`)은 **필터 없음**이다. `type`·`group` 의 기존 동작이라 유지했고 새 필터도
+  맞췄다. 1.0.42 앱과 현재 웹은 값이 없으면 파라미터를 아예 보내지 않는다. 삭제·읽음의 빈 `group` 은 400 이다(3번).
 - 정렬은 `createdAt` 내림차순, 같으면 `id` 내림차순이다.
 - `unreadCount` 는 `type` 없이 `group` 만 보내면 그 묶음 기준, 그 외에는 회원 전체 기준이다(기존 규칙).
   `playerId`·`unreadOnly` 는 `unreadCount` 를 바꾸지 않는다.
@@ -118,14 +120,15 @@ GET /api/mobile/me/notifications?group=SUBSCRIPTION&unreadOnly=true&cursor=MjAyN
 | `POST /api/mobile/me/notifications/read?group=SUBSCRIPTION` | 그 묶음만 읽음 처리 | `200`, 처리 건수 |
 | `DELETE /api/mobile/me/notifications?group=SUBSCRIPTION` | 그 묶음만 삭제 | `200`, 삭제 건수 |
 
-`group` 이 없으면 기존처럼 **커뮤니티를 포함한 전체**가 대상이다. '알림' 탭에서는 `group=SUBSCRIPTION` 을 꼭 보낸다.
+`group` 을 아예 보내지 않으면 기존처럼 **커뮤니티를 포함한 전체**가 대상이다. '알림' 탭에서는 `group=SUBSCRIPTION` 을 꼭 보낸다.
+`group=` 처럼 파라미터는 있는데 값이 비었으면 아무것도 처리하지 않고 400 이다.
 단건 읽음(`POST /{id}/read`)과 단건 삭제(`DELETE /{id}`)는 바뀌지 않았다.
 
 ## 오류
 
 | 상태 | 경우 |
 |---|---|
-| `400` | 모르는 `type`·`group`, 숫자가 아닌 `playerId`, 잘못되거나 빈 `cursor`, `ids` 가 없음·빈 배열·`null` 포함·100개 초과 |
+| `400` | 모르는 `type`·`group`, 숫자가 아닌 `playerId`, 잘못되거나 빈 `cursor`, 모두 읽음·전체 삭제의 빈 `group`, `ids` 가 없음·빈 배열·`null` 포함·100개 초과 |
 | `401` | 토큰 없음·만료, 탈퇴한 회원 |
 
 클라이언트는 상태 코드로만 분기한다. 400 본문 형식은 원인에 따라 다르다.

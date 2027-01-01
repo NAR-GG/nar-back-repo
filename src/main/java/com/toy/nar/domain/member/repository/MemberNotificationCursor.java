@@ -18,6 +18,13 @@ public record MemberNotificationCursor(LocalDateTime createdAt, long id) {
 
 	private static final String DELIMITER = "|";
 
+	/**
+	 * 조작된 커서의 연도가 DATETIME 범위(1000~9999년)를 벗어나면 쿼리가 실패해 500 이 된다.
+	 * 9999년은 소수 초 반올림으로 10000년이 될 수 있어 뺀다.
+	 */
+	private static final int MIN_YEAR = 1000;
+	private static final int MAX_YEAR = 9998;
+
 	public static MemberNotificationCursor of(MemberNotification notification) {
 		return new MemberNotificationCursor(notification.getCreatedAt(), notification.getId());
 	}
@@ -32,9 +39,11 @@ public record MemberNotificationCursor(LocalDateTime createdAt, long id) {
 		try {
 			String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
 			int delimiter = decoded.indexOf(DELIMITER);
-			return new MemberNotificationCursor(
-					LocalDateTime.parse(decoded.substring(0, delimiter)),
-					Long.parseLong(decoded.substring(delimiter + 1)));
+			LocalDateTime createdAt = LocalDateTime.parse(decoded.substring(0, delimiter));
+			if (createdAt.getYear() < MIN_YEAR || createdAt.getYear() > MAX_YEAR) {
+				throw new IllegalArgumentException("커서 연도 범위 초과");
+			}
+			return new MemberNotificationCursor(createdAt, Long.parseLong(decoded.substring(delimiter + 1)));
 		} catch (RuntimeException e) {
 			throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
 		}

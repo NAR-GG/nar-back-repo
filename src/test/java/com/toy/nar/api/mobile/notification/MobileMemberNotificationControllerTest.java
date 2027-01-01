@@ -7,11 +7,14 @@ import com.toy.nar.domain.member.entity.MemberNotificationGroup;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.net.URI;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
@@ -80,11 +83,28 @@ class MobileMemberNotificationControllerTest {
 	void 모두_읽음과_전체_삭제는_묶음을_넘긴다() throws Exception {
 		mockMvc.perform(post(URL + "/read?group=MATCH")).andExpect(status().isOk());
 		mockMvc.perform(delete(URL + "?group=SUBSCRIPTION")).andExpect(status().isOk());
+		mockMvc.perform(post(URL + "/read")).andExpect(status().isOk());
 		mockMvc.perform(delete(URL)).andExpect(status().isOk());
 
 		verify(service).markAllRead(null, MemberNotificationGroup.MATCH);
+		verify(service).markAllRead(null, null);
 		verify(service).deleteAll(null, MemberNotificationGroup.SUBSCRIPTION);
 		verify(service).deleteAll(null, null);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"?group=", "?group", "?group=&group=MATCH", "?group=%20"})
+	void 묶음이_비었으면_전체로_처리하지_않고_400이다(String query) throws Exception {
+		mockMvc.perform(delete(URI.create(URL + query))).andExpect(status().isBadRequest());
+		mockMvc.perform(post(URI.create(URL + "/read" + query))).andExpect(status().isBadRequest());
+		verifyNoInteractions(service);
+	}
+
+	@Test
+	void 목록의_빈_필터는_기존처럼_필터_없음이다() throws Exception {
+		mockMvc.perform(get(URL + "?type=&group=&playerId=&unreadOnly=")).andExpect(status().isOk());
+
+		verify(service).getNotifications(null, List.of(), null, List.of(), false, null, 0, 20);
 	}
 
 	@Test

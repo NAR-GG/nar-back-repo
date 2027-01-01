@@ -103,6 +103,20 @@ class MemberNotificationQueryMySqlIntegrationTest {
 	}
 
 	@Test
+	void 디코딩이_허용하는_시각의_양_끝도_MySQL_이_받는다() {
+		insert(1, 1, LIVE_EVENT, null, SAME_SECOND, false);
+
+		assertThat(ids(repository.findAfter(1L, filter(Set.of()), decoded("9998-12-31T23:59:59.999999999"), 3)))
+				.containsExactly(1L);
+		assertThat(repository.findAfter(1L, filter(Set.of()), decoded("1000-01-01T00:00"), 3)).isEmpty();
+	}
+
+	private static MemberNotificationCursor decoded(String createdAt) {
+		return MemberNotificationCursor.decode(
+				new MemberNotificationCursor(LocalDateTime.parse(createdAt), Long.MAX_VALUE).encode());
+	}
+
+	@Test
 	void page_방식은_같은_시각에서도_겹치지_않고_전체_수를_센다() {
 		for (long id = 1; id <= 5; id++) {
 			insert(id, 1, LIVE_EVENT, null, SAME_SECOND, false);

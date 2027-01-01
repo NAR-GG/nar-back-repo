@@ -176,6 +176,17 @@ class MemberNotificationServiceTest {
 						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"+10000-01-01T00:00", "-9999-01-01T00:00", "0999-12-31T23:59:59",
+			"9999-12-31T23:59:59.999999999"})
+	void cursorOutsideDatetimeRangeIsBadRequest(String createdAt) {
+		String cursor = new MemberNotificationCursor(LocalDateTime.parse(createdAt), 1L).encode();
+
+		assertThatThrownBy(() -> list(null, null, cursor))
+				.isInstanceOfSatisfying(CustomException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
+	}
+
 	@Test
 	void markAllReadWithGroupOnlyTouchesGroupTypes() {
 		when(notificationRepository.markAllReadByMemberAndTypes(

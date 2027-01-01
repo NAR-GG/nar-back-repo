@@ -8,8 +8,10 @@ import com.toy.nar.domain.member.entity.MemberNotificationType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -53,12 +56,15 @@ public class MobileMemberNotificationController {
 	}
 
 	@Operation(summary = "알림 전체 읽음 처리",
-			description = "미읽음 알림을 모두 읽음으로 표시하고 처리한 건수를 반환한다. group 이 있으면 그 묶음만.")
+			description = "미읽음 알림을 모두 읽음으로 표시하고 처리한 건수를 반환한다. group 이 있으면 그 묶음만. "
+					+ "group 을 빈 값으로 보내면 400.")
 	@SecurityRequirement(name = "bearerAuth")
 	@PostMapping("/read")
 	public ResponseEntity<Integer> markAllRead(
 			@AuthenticationPrincipal Long memberId,
-			@RequestParam(required = false) MemberNotificationGroup group) {
+			@RequestParam(required = false) MemberNotificationGroup group,
+			HttpServletRequest request) {
+		rejectEmptyGroup(group, request);
 		return ResponseEntity.ok(notificationService.markAllRead(memberId, group));
 	}
 
@@ -73,13 +79,26 @@ public class MobileMemberNotificationController {
 	}
 
 	@Operation(summary = "알림 전체 삭제",
-			description = "회원의 알림을 모두 삭제하고 삭제 건수를 반환한다. group 이 있으면 그 묶음만.")
+			description = "회원의 알림을 모두 삭제하고 삭제 건수를 반환한다. group 이 있으면 그 묶음만. "
+					+ "group 을 빈 값으로 보내면 400.")
 	@SecurityRequirement(name = "bearerAuth")
 	@DeleteMapping
 	public ResponseEntity<Integer> deleteAll(
 			@AuthenticationPrincipal Long memberId,
-			@RequestParam(required = false) MemberNotificationGroup group) {
+			@RequestParam(required = false) MemberNotificationGroup group,
+			HttpServletRequest request) {
+		rejectEmptyGroup(group, request);
 		return ResponseEntity.ok(notificationService.deleteAll(memberId, group));
+	}
+
+	/**
+	 * {@code ?group=} 은 null 로 변환돼 '묶음 없음 = 전체'와 구분되지 않는다. 클라이언트가 값을 못 채운
+	 * 요청이 커뮤니티 알림까지 모두 지우지 않도록, 파라미터가 있는데 값이 비었으면 막는다.
+	 */
+	private static void rejectEmptyGroup(MemberNotificationGroup group, HttpServletRequest request) {
+		if (group == null && request.getParameterMap().containsKey("group")) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "group 값이 비어 있습니다.");
+		}
 	}
 
 	@Operation(summary = "알림 선택 삭제",
