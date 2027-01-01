@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -60,8 +61,8 @@ class QuietHoursResolverTest {
 	@Test
 	void 구간에_든_회원만_돌려준다() {
 		when(memberRepository.findQuietHoursByMemberIds(Set.of(1L, 2L))).thenReturn(List.of(
-				new MemberQuietHours(1L, true, LocalTime.of(1, 0), LocalTime.of(8, 0)),
-				new MemberQuietHours(2L, true, LocalTime.of(13, 0), LocalTime.of(14, 0))));
+				new MemberQuietHours(1L, true, LocalTime.of(1, 0), LocalTime.of(8, 0), true, null),
+				new MemberQuietHours(2L, true, LocalTime.of(13, 0), LocalTime.of(14, 0), true, null)));
 		QuietHoursResolver resolver = new QuietHoursResolver(memberRepository, fixedAt(2, 30));
 
 		assertThat(resolver.quietMemberIds(Set.of(1L, 2L))).containsExactlyInAnyOrder(1L);
@@ -90,9 +91,41 @@ class QuietHoursResolverTest {
 		// resolver 가 KST 로 강제하지 않고 시계 존(UTC)을 그대로 쓰면 18:00 이라 구간 밖이 된다.
 		Clock utcClock = Clock.fixed(Instant.parse("2026-08-10T18:00:00Z"), ZoneOffset.UTC);
 		when(memberRepository.findQuietHoursByMemberIds(Set.of(1L))).thenReturn(List.of(
-				new MemberQuietHours(1L, true, LocalTime.of(1, 0), LocalTime.of(8, 0))));
+				new MemberQuietHours(1L, true, LocalTime.of(1, 0), LocalTime.of(8, 0), true, null)));
 		QuietHoursResolver resolver = new QuietHoursResolver(memberRepository, utcClock);
 
 		assertThat(resolver.quietMemberIds(Set.of(1L))).containsExactlyInAnyOrder(1L);
+	}
+
+	@Test
+	void 전체_푸시를_끈_회원은_잠자기와_무관하게_건너뛴다() {
+		when(memberRepository.findQuietHoursByMemberIds(Set.of(1L))).thenReturn(List.of(muted(1L, false, null)));
+
+		assertThat(new QuietHoursResolver(memberRepository, fixedAt(12, 0)).quietMemberIds(Set.of(1L)))
+				.containsExactly(1L);
+	}
+
+	@Test
+	void 일시_정지는_종료_시각부터_저절로_풀린다() {
+		when(memberRepository.findQuietHoursByMemberIds(Set.of(1L))).thenReturn(List.of(
+				muted(1L, true, LocalDateTime.of(2026, 8, 10, 13, 0))));
+
+		assertThat(new QuietHoursResolver(memberRepository, fixedAt(12, 59)).quietMemberIds(Set.of(1L)))
+				.containsExactly(1L);
+		assertThat(new QuietHoursResolver(memberRepository, fixedAt(13, 0)).quietMemberIds(Set.of(1L))).isEmpty();
+	}
+
+	@Test
+	void 잠자기를_끈_회원은_구간_안이어도_잠자기로_보지_않는다() {
+		// 조회가 지난 일시 정지 때문에 잠자기 꺼진 회원도 돌려준다.
+		when(memberRepository.findQuietHoursByMemberIds(Set.of(1L))).thenReturn(List.of(
+				muted(1L, true, LocalDateTime.of(2026, 8, 9, 13, 0))));
+
+		assertThat(new QuietHoursResolver(memberRepository, fixedAt(2, 30)).quietMemberIds(Set.of(1L))).isEmpty();
+	}
+
+	/** 잠자기는 꺼 둔 회원(구간 값은 기본 01:00~08:00). */
+	private static MemberQuietHours muted(long id, boolean pushEnabled, LocalDateTime pausedUntil) {
+		return new MemberQuietHours(id, false, LocalTime.of(1, 0), LocalTime.of(8, 0), pushEnabled, pausedUntil);
 	}
 }

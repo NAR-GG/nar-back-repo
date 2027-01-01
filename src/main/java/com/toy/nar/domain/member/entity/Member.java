@@ -7,6 +7,8 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,6 +18,8 @@ import java.util.stream.Collectors;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
+// 바뀐 칸만 UPDATE 한다. 전 칸을 쓰면 겹친 설정 저장(전체 끄기·일시 정지·잠자기)이 서로를 옛 값으로 되돌린다.
+@DynamicUpdate
 @Entity
 @Table(name = "member")
 @Getter
@@ -71,6 +75,15 @@ public class Member {
 
     @Column(name = "quiet_end_time", nullable = false)
     private LocalTime quietEndTime = LocalTime.of(8, 0);
+
+    /** 전체 푸시 on/off. 꺼도 알림함에는 쌓인다. */
+    @ColumnDefault("true")
+    @Column(name = "push_enabled", nullable = false)
+    private boolean pushEnabled = true;
+
+    /** 알림 일시 정지 종료 시각(KST). NULL 이거나 지난 시각이면 정지 중이 아니다. */
+    @Column(name = "push_paused_until")
+    private LocalDateTime pushPausedUntil;
 
     @Builder
     public Member(String name, String tag, String email) {
@@ -148,5 +161,14 @@ public class Member {
         this.quietHoursEnabled = enabled;
         this.quietStartTime = startTime;
         this.quietEndTime = endTime;
+    }
+
+    public void updatePushEnabled(boolean enabled) {
+        this.pushEnabled = enabled;
+    }
+
+    /** 알림을 [until](KST)까지 멈춘다. null 이면 해제다. */
+    public void pausePushUntil(LocalDateTime until) {
+        this.pushPausedUntil = until;
     }
 }

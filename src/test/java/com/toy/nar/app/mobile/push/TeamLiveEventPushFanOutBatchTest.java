@@ -111,6 +111,28 @@ class TeamLiveEventPushFanOutBatchTest {
 	}
 
 	@Test
+	@DisplayName("건너뛴 구독자는 알림함에만 남고 SKIPPED_QUIET 로 마감된다")
+	void 건너뛴_구독자는_재발송되지_않게_마감한다() {
+		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2")));
+		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
+				.thenReturn(List.of(1L, 2L));
+		when(quietAwarePushSender.send(any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
+				new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of(2L)));
+
+		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 15L, null, "KILL", "제목", "본문");
+
+		// 마감이 빠지면 PENDING 으로 남아 1분 뒤 재예약 대상이 된다.
+		verify(deliveryRepository).markSkippedQuietAll(
+				List.of(2L), MATCH_ID, SET_NUMBER, TeamLiveEventPushService.TYPE_LIVE_EVENT, 15L);
+		assertThat(capturedIds(sentCaptor())).containsExactly(1L);
+		verify(deliveryRepository, never())
+				.markFailedAll(any(), anyString(), anyInt(), anyString(), anyLong(), any());
+		ArgumentCaptor<Collection<Long>> feed = ArgumentCaptor.forClass(Collection.class);
+		verify(notificationService).recordAll(feed.capture(), any(), anyString(), any(), any(), any());
+		assertThat(feed.getValue()).containsExactlyInAnyOrder(1L, 2L);
+	}
+
+	@Test
 	@DisplayName("예약에서 빠진 구독자는 토큰에 포함하지 않는다")
 	void 예약되지_않은_구독자는_발송_대상에서_빠진다() {
 		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2")));
