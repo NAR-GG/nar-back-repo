@@ -33,15 +33,19 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     int deleteByMemberId(@Param("memberId") Long memberId);
 
     /**
-     * 잠자기를 켜둔 회원의 설정만 한 방에 조회한다. 꺼둔 회원은 결과에 없다.
+     * 잠자기를 켰거나, 전체 푸시를 껐거나, 일시 정지한 적이 있는 회원의 설정만 한 방에 조회한다.
+     * 나머지 회원은 결과에 없다. 지난 일시 정지도 섞여 오므로 호출처가 시각으로 거른다.
      * 시각 비교는 Java 에서 한다 — SQL 로 비교하면 DB 세션 타임존에 따라 밀린다(914d932).
      */
     @Query("""
             select new com.toy.nar.domain.member.repository.dto.MemberQuietHours(
-                m.id, m.quietHoursEnabled, m.quietStartTime, m.quietEndTime)
+                m.id, m.quietHoursEnabled, m.quietStartTime, m.quietEndTime,
+                m.pushEnabled, m.pushPausedUntil)
             from Member m
             where m.id in :memberIds
-              and m.quietHoursEnabled = true
+              and (m.quietHoursEnabled = true
+                   or m.pushEnabled = false
+                   or m.pushPausedUntil is not null)
             """)
     List<MemberQuietHours> findQuietHoursByMemberIds(@Param("memberIds") Collection<Long> memberIds);
 

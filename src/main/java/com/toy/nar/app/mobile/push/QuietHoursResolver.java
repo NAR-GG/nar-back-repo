@@ -7,13 +7,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** 지금 알림 잠자기 구간에 있는 회원을 가려낸다. */
+/** 지금 푸시를 받지 않을 회원(잠자기 구간·전체 푸시 끔·일시 정지 중)을 가려낸다. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -26,25 +27,31 @@ public class QuietHoursResolver {
 	private final Clock clock;
 
 	/**
-	 * [memberIds] 중 지금 잠자기 구간에 있는 회원 id.
+	 * [memberIds] 중 지금 푸시를 건너뛸 회원 id. 일시 정지는 종료 시각이 지나면 저절로 풀린다.
 	 *
 	 * <p>조회가 실패하면 빈 집합을 준다 — 조용해지는 것보다 알림이 나가는 게 낫고,
-	 * 잠자기 조회 장애가 푸시 전체를 막아선 안 된다.</p>
+	 * 이 조회 장애가 푸시 전체를 막아선 안 된다.</p>
 	 */
 	public Set<Long> quietMemberIds(Collection<Long> memberIds) {
 		if (memberIds.isEmpty()) {
 			return Set.of();
 		}
-		LocalTime now = LocalTime.now(clock.withZone(KOREA));
+		LocalDateTime now = LocalDateTime.now(clock.withZone(KOREA));
 		try {
 			return memberRepository.findQuietHoursByMemberIds(memberIds).stream()
-					.filter(quiet -> isWithin(now, quiet.startTime(), quiet.endTime()))
+					.filter(quiet -> isMuted(now, quiet))
 					.map(MemberQuietHours::memberId)
 					.collect(Collectors.toSet());
 		} catch (Exception e) {
-			log.warn("Failed to resolve quiet hours members={} — 전원 소리 있는 발송으로 처리", memberIds.size(), e);
+			log.warn("[push] 수신 제한(전체 끄기·일시 정지·잠자기) 조회 실패 — 끄거나 멈춘 회원 포함 전원에게 발송 members={}", memberIds.size(), e);
 			return Set.of();
 		}
+	}
+
+	private static boolean isMuted(LocalDateTime now, MemberQuietHours quiet) {
+		return !quiet.pushEnabled()
+				|| (quiet.pausedUntil() != null && now.isBefore(quiet.pausedUntil()))
+				|| (quiet.enabled() && isWithin(now.toLocalTime(), quiet.startTime(), quiet.endTime()));
 	}
 
 	/** 시작 포함, 종료 제외. start > end 면 자정을 넘는 구간이다. */
