@@ -9,8 +9,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -29,19 +28,17 @@ class MemberNotificationServiceWithdrawnMemberTest {
 	void withdrawnMemberGetsUnauthorized() {
 		when(memberRepository.existsById(7L)).thenReturn(false);
 
-		assertThatThrownBy(() -> service.getNotifications(7L, null, null, 0, 20))
+		assertThatThrownBy(() -> service.getNotifications(7L, null, null, null, false, null, 0, 20))
 				.isInstanceOf(ResponseStatusException.class)
 				.hasFieldOrPropertyWithValue("statusCode", HttpStatus.UNAUTHORIZED);
 
-		verify(notificationRepository, never())
-				.findByMember_IdOrderByCreatedAtDesc(org.mockito.ArgumentMatchers.anyLong(),
-						org.mockito.ArgumentMatchers.any());
+		verifyNoInteractions(notificationRepository);
 	}
 
 	@Test
 	@DisplayName("로그인하지 않으면 401")
 	void anonymousGetsUnauthorized() {
-		assertThatThrownBy(() -> service.getNotifications(null, null, null, 0, 20))
+		assertThatThrownBy(() -> service.getNotifications(null, null, null, null, false, null, 0, 20))
 				.isInstanceOf(ResponseStatusException.class)
 				.hasFieldOrPropertyWithValue("statusCode", HttpStatus.UNAUTHORIZED);
 	}

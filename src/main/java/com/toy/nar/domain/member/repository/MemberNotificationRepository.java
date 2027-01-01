@@ -3,8 +3,10 @@ package com.toy.nar.domain.member.repository;
 import com.toy.nar.domain.member.entity.MemberNotification;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,18 +14,25 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface MemberNotificationRepository
-		extends JpaRepository<MemberNotification, Long>, MemberNotificationRepositoryCustom {
+		extends JpaRepository<MemberNotification, Long>, JpaSpecificationExecutor<MemberNotification>,
+		MemberNotificationRepositoryCustom {
 
-	Page<MemberNotification> findByMember_IdOrderByCreatedAtDesc(Long memberId, Pageable pageable);
+	/** 최신순. created_at 이 같은 행이 많아 id 로 순서를 고정한다. */
+	Sort LATEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 
-	Page<MemberNotification> findByMember_IdAndTypeOrderByCreatedAtDesc(
-			Long memberId, MemberNotificationType type, Pageable pageable);
+	default Page<MemberNotification> findPage(Long memberId, MemberNotificationFilter filter, int page, int size) {
+		return findAll(filter.toSpecification(memberId, null), PageRequest.of(page, size, LATEST_FIRST));
+	}
 
-	Page<MemberNotification> findByMember_IdAndTypeInOrderByCreatedAtDesc(
-			Long memberId, Collection<MemberNotificationType> types, Pageable pageable);
+	/** 커서 다음 {@code limit} 건. 전체 수를 세지 않는다. {@code cursor} 가 null 이면 처음부터. */
+	default List<MemberNotification> findAfter(
+			Long memberId, MemberNotificationFilter filter, MemberNotificationCursor cursor, int limit) {
+		return findBy(filter.toSpecification(memberId, cursor), query -> query.sortBy(LATEST_FIRST).limit(limit).all());
+	}
 
 	long countByMember_IdAndReadAtIsNull(Long memberId);
 
@@ -47,6 +56,15 @@ public interface MemberNotificationRepository
 	@Modifying(clearAutomatically = true)
 	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId")
 	int deleteAllByMember(@Param("memberId") Long memberId);
+
+	@Modifying(clearAutomatically = true)
+	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId AND n.type IN :types")
+	int deleteAllByMemberAndTypes(@Param("memberId") Long memberId,
+			@Param("types") Collection<MemberNotificationType> types);
+
+	@Modifying(clearAutomatically = true)
+	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId AND n.id IN :ids")
+	int deleteByMemberAndIds(@Param("memberId") Long memberId, @Param("ids") Collection<Long> ids);
 
 	/**
 	 * 보존 기간이 지난 알림을 타입별로 청크 삭제한다. 삭제한 행 수를 반환한다.
