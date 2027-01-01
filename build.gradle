@@ -30,6 +30,10 @@ repositories {
 	mavenCentral()
 }
 
+// Boot 3.5.3 이 고른 Testcontainers 1.21.2 는 Docker API 1.32 로 요청해, 최소 1.40 인 최신 Docker 가 거절한다.
+// 그러면 MySQL 통합 테스트가 조용히 건너뛰어진다. Boot 가 1.21.4 이상을 고르면 이 줄은 지운다.
+ext['testcontainers.version'] = '1.21.4'
+
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
