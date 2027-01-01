@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -217,6 +218,96 @@ class AuthControllerOnboardingNotificationTest {
 		assertThat(response.getStatusCode().value()).isEqualTo(200);
 		assertThat(response.getBody()).isNotNull();
 		assertThat(response.getBody().favoritePlayerIds()).containsExactly(10L);
+	}
+
+	/** 교착(1213) 희생자는 새 트랜잭션으로 처음부터 다시 해서 성공한다. */
+	@Test
+	void onboardingRetriesDeadlockInNewTransaction() {
+		TestContext context = context();
+		Member member = stubT1Onboarding(context);
+		var template = templateFailingWith(deadlock(), deadlock());
+		ReflectionTestUtils.setField(context.controller, "transactionTemplate", template);
+
+		var response = context.controller.onboarding(7L, new OnboardingRequest("LCK", 1L, List.of()));
+
+		assertThat(response.getStatusCode().value()).isEqualTo(200);
+		assertThat(response.getBody().favoriteTeamId()).isEqualTo(1L);
+		assertThat(member.isOnboarded()).isTrue();
+		verify(template, times(3)).execute(any());
+	}
+
+	/** 상한(3회)까지 다 교착이면 숨기지 않고 마지막 예외를 그대로 올린다. */
+	@Test
+	void onboardingPropagatesDeadlockAfterMaxAttempts() {
+		TestContext context = context();
+		stubT1Onboarding(context);
+		var last = deadlock();
+		var template = templateFailingWith(deadlock(), deadlock(), last);
+		ReflectionTestUtils.setField(context.controller, "transactionTemplate", template);
+
+		assertThatThrownBy(() -> context.controller.onboarding(7L, new OnboardingRequest("LCK", 1L, List.of())))
+				.isSameAs(last);
+		verify(template, times(3)).execute(any());
+	}
+
+	/** 교착 재시도에서 중복키(1062)가 나면 기존 처리대로 현재 상태를 200 으로 준다. */
+	@Test
+	void onboardingAbsorbsDuplicateRaisedDuringDeadlockRetry() {
+		TestContext context = context();
+		Member member = stubT1Onboarding(context);
+		member.completeOnboarding("LPL", team(1L, "T1", "T1"), List.of()); // 앞선 요청이 완료한 상태
+		var template = templateFailingWith(deadlock(),
+				new org.springframework.dao.DataIntegrityViolationException("Duplicate entry"));
+		ReflectionTestUtils.setField(context.controller, "transactionTemplate", template);
+
+		var response = context.controller.onboarding(7L, new OnboardingRequest("LCK", 1L, List.of()));
+
+		assertThat(response.getStatusCode().value()).isEqualTo(200);
+		// 요청(LCK)을 다시 쓰지 않고 저장돼 있던 상태를 돌려준다.
+		assertThat(response.getBody().favoriteLeagueName()).isEqualTo("LPL");
+		verify(template, times(3)).execute(any());
+	}
+
+	/** 락 대기 시간 초과(1205)는 이미 오래 기다린 요청이라 재시도하지 않는다. */
+	@Test
+	void onboardingDoesNotRetryLockWaitTimeout() {
+		TestContext context = context();
+		stubT1Onboarding(context);
+		var timeout = new org.springframework.dao.PessimisticLockingFailureException("Lock wait timeout exceeded");
+		var template = templateFailingWith(timeout);
+		ReflectionTestUtils.setField(context.controller, "transactionTemplate", template);
+
+		assertThatThrownBy(() -> context.controller.onboarding(7L, new OnboardingRequest("LCK", 1L, List.of())))
+				.isSameAs(timeout);
+		verify(template, times(1)).execute(any());
+	}
+
+	private Member stubT1Onboarding(TestContext context) {
+		Member member = member(7L);
+		Team team = team(1L, "T1", "T1");
+		when(context.memberRepository.findById(7L)).thenReturn(Optional.of(member));
+		when(context.teamRepository.findById(1L)).thenReturn(Optional.of(team));
+		when(context.teamRepository.findAllByCodeIn(LckTeamCatalog.TEAM_CODES)).thenReturn(List.of(team));
+		return member;
+	}
+
+	private static org.springframework.dao.CannotAcquireLockException deadlock() {
+		return new org.springframework.dao.CannotAcquireLockException("Deadlock found when trying to get lock");
+	}
+
+	/** 앞의 execute 들은 주어진 예외로 실패하고, 그 뒤로는 콜백을 정상 실행한다. */
+	private static org.springframework.transaction.support.TransactionTemplate templateFailingWith(
+			RuntimeException... failures) {
+		var template = mock(org.springframework.transaction.support.TransactionTemplate.class);
+		var remaining = new java.util.ArrayDeque<>(List.of(failures));
+		when(template.execute(any())).thenAnswer(inv -> {
+			if (!remaining.isEmpty()) {
+				throw remaining.poll();
+			}
+			return inv.getArgument(0, org.springframework.transaction.support.TransactionCallback.class)
+					.doInTransaction(null);
+		});
+		return template;
 	}
 
 	// 탈퇴 관련 테스트는 AuthControllerWithdrawTest 로 옮겼다(멱등 삭제로 동작이 바뀜).

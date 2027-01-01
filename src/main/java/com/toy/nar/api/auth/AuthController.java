@@ -46,6 +46,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.http.ResponseEntity;
@@ -62,6 +63,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -79,6 +81,12 @@ public class AuthController {
 
     /** 잔여 수명이 이보다 길면 회전하지 않는다. 만료 14일 기준 기기당 7일에 한 번만 회전한다. */
     private static final Duration ROTATION_SKIP_THRESHOLD = Duration.ofDays(7);
+
+    /** 온보딩 트랜잭션 최대 시도 횟수(첫 시도 포함). 다 교착이면 예외를 그대로 올린다. */
+    private static final int ONBOARDING_MAX_ATTEMPTS = 3;
+
+    /** 온보딩 재시도 대기의 기본값. n 번째 재시도 전에 n배 + 0~50ms 지터만큼 쉰다(합계 최대 약 250ms). */
+    private static final long ONBOARDING_RETRY_BACKOFF_MS = 50;
 
     private static final List<OnboardingLeagueOptionResponse> ONBOARDING_LEAGUES = List.of(
             new OnboardingLeagueOptionResponse(
@@ -347,8 +355,7 @@ public class AuthController {
     public ResponseEntity<MemberResponse> onboarding(@AuthenticationPrincipal Long memberId,
                                                       @Valid @RequestBody OnboardingRequest request) {
         try {
-            return ResponseEntity.ok(
-                    transactionTemplate.execute(status -> completeOnboarding(memberId, request)));
+            return ResponseEntity.ok(completeOnboardingWithDeadlockRetry(memberId, request));
         } catch (DataIntegrityViolationException e) {
             // 온보딩 연타로 동시 요청이 겹치면 즐겨찾기 유니크 제약에 늦은 쪽이 걸린다
             // (실측 2026-07-31 새벽 29건 — 앞선 요청이 이미 같은 내용으로 완료된 상태).
@@ -357,6 +364,33 @@ public class AuthController {
                     transactionTemplate.execute(status -> memberRepository.findById(memberId)
                             .map(MemberResponse::from)
                             .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "회원을 찾을 수 없습니다"))));
+        }
+    }
+
+    /**
+     * 온보딩 연타가 겹치면 유니크 충돌(1062) 말고 교착(1213)도 난다. 늦은 쪽 INSERT 는 회원 행 S 락을 쥔 채
+     * 앞선 INSERT 를 기다리고, 앞선 쪽은 회원 행 UPDATE 에서 그 S 락을 기다리기 때문이다(실측 2026-12-31 22:04).
+     *
+     * <p>희생자는 DB 가 이미 통째로 롤백했으므로, 매번 새 트랜잭션·새 영속성 컨텍스트로 회원 조회부터 다시 한다.
+     * 이 트랜잭션은 DB 만 건드려(푸시·외부 API·이벤트 없음) 다시 실행해도 된다.
+     * 락 대기 시간 초과(1205)는 상위 타입으로 올라와 여기 걸리지 않는다 — 이미 오래 기다린 요청을 또 세우지 않는다.</p>
+     */
+    private MemberResponse completeOnboardingWithDeadlockRetry(Long memberId, OnboardingRequest request) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transactionTemplate.execute(status -> completeOnboarding(memberId, request));
+            } catch (CannotAcquireLockException e) {
+                if (attempt >= ONBOARDING_MAX_ATTEMPTS) {
+                    throw e;
+                }
+                long backoff = ONBOARDING_RETRY_BACKOFF_MS * attempt;
+                try {
+                    Thread.sleep(backoff + ThreadLocalRandom.current().nextLong(ONBOARDING_RETRY_BACKOFF_MS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 
