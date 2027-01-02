@@ -70,7 +70,8 @@ public class SecurityConfig {
                                 // 그 중 71건이 SQL 0건 상태로 커넥션을 중앙값 849ms 씩 기다렸다.
                                 "/api/mobile/me/live-activities/**",
                                 "/api/mobile/me/quiet-hours",
-                                "/api/mobile/me/push-settings/**"
+                                "/api/mobile/me/push-settings/**",
+                                "/api/mobile/me/spoiler-settings"
                         ).authenticated()
                         // 커뮤니티 — 읽기는 비회원 허용(아래 /api/** permitAll), 쓰기만 막는다.
                         // 조회수 +1 은 쓰기(POST)지만 비회원 포함이라 먼저 열어 둔다.

@@ -3,10 +3,12 @@ package com.toy.nar.app.mobile.push;
 import com.toy.nar.common.i18n.AppLanguage;
 import com.toy.nar.common.i18n.ChampionNames;
 import com.toy.nar.app.mobile.notification.MemberNotificationService;
+import com.toy.nar.app.riot.SoloRankMatchResultFormatter;
 import com.toy.nar.common.util.KoreanParticle;
 import com.toy.nar.domain.member.entity.MemberDevice;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
+import com.toy.nar.domain.member.repository.dto.MemberSpoilerShield;
 import com.toy.nar.domain.member.repository.PlayerSoloRankPushDeliveryRepository;
 import com.toy.nar.domain.participant.entity.Player;
 import com.toy.nar.domain.participant.repository.PlayerSoloRankCheerRepository;
@@ -97,6 +99,29 @@ public class PlayerSoloRankPushService {
 		if (player == null || player.getId() == null || gameId == null || !pushGateway.isAvailable()) {
 			return;
 		}
+		long cheerTotal = cheerTotal(player.getId(), gameId);
+		MobilePushMessage message = postGameMessage(player, gameId, championName, championImageUrl,
+				resultLine, win, kda, gameDurationSeconds, opggUrl, cheerTotal);
+		if (win != null || (kda != null && !kda.isBlank())) {
+			// win·kda 가 없으면 앱·웹도 "{챔피언} 경기 종료" 로 그린다(match-v5 결과를 못 읽은 종료와 같은 모양).
+			message = message.withSpoilerFree(postGameMessage(player, gameId, championName, championImageUrl,
+					SoloRankMatchResultFormatter.endedLine(championName, gameDurationSeconds),
+					null, null, gameDurationSeconds, opggUrl, cheerTotal));
+		}
+		dispatch(player, gameId, EVENT_END, message);
+	}
+
+	private MobilePushMessage postGameMessage(
+			Player player,
+			String gameId,
+			String championName,
+			String championImageUrl,
+			String resultLine,
+			Boolean win,
+			String kda,
+			Integer gameDurationSeconds,
+			String opggUrl,
+			long cheerTotal) {
 		Map<String, String> endData = new LinkedHashMap<>();
 		endData.put("eventType", EVENT_END);
 		if (win != null) {
@@ -108,11 +133,10 @@ public class PlayerSoloRankPushService {
 		if (gameDurationSeconds != null && gameDurationSeconds > 0) {
 			endData.put("gameDurationSeconds", String.valueOf(gameDurationSeconds));
 		}
-		long cheerTotal = cheerTotal(player.getId(), gameId);
 		if (cheerTotal > 0) {
 			endData.put("cheerTotal", String.valueOf(cheerTotal));
 		}
-		MobilePushMessage message = buildMessage(
+		return buildMessage(
 				player, gameId, championName, championImageUrl, "솔로 랭크", opggUrl,
 				language -> player.getName() + switch (language) {
 					case KO -> " 선수가 솔랭을 끝냈어요";
@@ -123,7 +147,6 @@ public class PlayerSoloRankPushService {
 						: resultLineIn(language, championIn(championName, language), win, kda, gameDurationSeconds))
 						+ cheerSuffix(cheerTotal, language),
 				endData);
-		dispatch(player, gameId, EVENT_END, message);
 	}
 
 	/** 판 응원 합계. 조회가 실패해도 종료 알림은 나가야 하므로 0 으로 넘긴다. */
@@ -210,13 +233,19 @@ public class PlayerSoloRankPushService {
 		// ponytail: 발송이 실패한 회원도 피드에 남는다(실측 6,181건 중 FAILED 1건). 재예약된
 		// 재시도라면 같은 알림이 두 줄 남을 수 있는데, 그 빈도가 위 지연보다 훨씬 낮아
 		// dedup 장치는 두지 않는다. 필요해지면 (member, playerId, gameId) 유니크로 막는다.
-		recordFeedAll(tokensByMember.keySet(), message);
+		// 스포일러 방지를 켠 회원은 알림함에도 결과를 뺀 문구로 남긴다 — 푸시에서 가린 결과가 알림함에서 드러나면 안 된다.
+		List<MemberSpoilerShield> shields = quietAwarePushSender.spoilerShields(tokensByMember.keySet(), message);
+		Set<Long> shieldedIds = shields.stream().map(MemberSpoilerShield::memberId).collect(Collectors.toSet());
+		Map<Boolean, List<Long>> feedTargets = tokensByMember.keySet().stream()
+				.collect(Collectors.partitioningBy(shieldedIds::contains));
+		recordFeedAll(feedTargets.get(false), message);
+		recordFeedAll(feedTargets.get(true), message.spoilerFree());
 
 		List<String> allTokens = tokensByMember.values().stream().flatMap(List::stream).toList();
 		QuietAwarePushSender.Outcome outcome;
 		try {
 			// 잠자기 회원은 발송에서 빠지고 알림함에만 남는다. 나머지는 한 번에 멀티캐스트.
-			outcome = quietAwarePushSender.send(tokensByMember, message);
+			outcome = quietAwarePushSender.send(tokensByMember, message, shields);
 		} catch (Exception e) {
 			// 발송 자체가 실패하면 예약한 구독자 전원을 FAILED 로 남긴다(재예약 대상이 된다).
 			markFailedAll(List.copyOf(tokensByMember.keySet()), player.getId(), gameId, eventType,

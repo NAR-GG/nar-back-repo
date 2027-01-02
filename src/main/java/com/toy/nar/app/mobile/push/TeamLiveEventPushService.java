@@ -7,6 +7,7 @@ import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.member.entity.MemberDevice;
 import com.toy.nar.domain.member.entity.MemberNotificationType;
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
+import com.toy.nar.domain.member.repository.dto.MemberSpoilerShield;
 import com.toy.nar.domain.member.repository.MemberTeamEventPushDeliveryRepository;
 import com.toy.nar.domain.participant.LckTeamCatalog;
 import com.toy.nar.domain.participant.entity.Team;
@@ -129,10 +130,13 @@ public class TeamLiveEventPushService {
 		String matchup = matchup(blueTeamName, redTeamName);
 		boolean ended = TYPE_SET_END.equals(eventType);
 		String line = ended && matchScoreLine != null ? matchScoreLine : matchup;
-		return MobilePushMessage.localized(
+		MobilePushMessage message = MobilePushMessage.localized(
 				language -> titleLine(matchup, setPhase(resolved.bestOf(), setNumber, language), ended, language),
 				language -> bodyLine(line, setPhase(resolved.bestOf(), setNumber, language), ended, language),
 				baseData(eventType, matchId, setNumber, resolved));
+		// 세트 시작도 문구에는 스코어가 없지만 data 에 실린다.
+		return resolved.score() == null ? message : message.withSpoilerFree(buildMatchScopedMessage(
+				eventType, matchId, setNumber, blueTeamName, redTeamName, null, resolved.withoutScore()));
 	}
 
 	/** 세트 알림 제목. 예: "T1 2세트 종료" · "T1 Game 2 ended" · "T1: Ván 2 đã kết thúc". */
@@ -315,6 +319,10 @@ public class TeamLiveEventPushService {
 		Integer bestOf() {
 			return match == null ? null : match.getBestOf();
 		}
+
+		ResolvedMatchScore withoutScore() {
+			return new ResolvedMatchScore(match, null);
+		}
 	}
 
 	private String scoreLine(String blueTeamName, Integer blueScore, Integer redScore, String redTeamName) {
@@ -334,10 +342,13 @@ public class TeamLiveEventPushService {
 			String eventSubType,
 			String title,
 			String body) {
-		notifyLiveEvent(matchId, setNumber, eventOrder, actingEsportsTeamId, eventSubType, title, body, Map.of());
+		notifyLiveEvent(matchId, setNumber, eventOrder, actingEsportsTeamId, eventSubType, title, body, Map.of(), null);
 	}
 
-	/** {@code translations} 는 언어별 기기용 문구. 없는 언어의 기기에는 한국어가 간다. */
+	/**
+	 * {@code translations} 는 언어별 기기용 문구. 없는 언어의 기기에는 한국어가 간다.
+	 * {@code spoilerFree} 는 스포일러 방지를 켠 회원에게 보낼 문구다(data 는 여기서 채운다). 가릴 것이 없으면 null.
+	 */
 	public void notifyLiveEvent(
 			String matchId,
 			int setNumber,
@@ -346,14 +357,16 @@ public class TeamLiveEventPushService {
 			String eventSubType,
 			String title,
 			String body,
-			Map<AppLanguage, LocalizedText> translations) {
+			Map<AppLanguage, LocalizedText> translations,
+			MobilePushMessage spoilerFree) {
 		if (!isReady() || matchId == null || matchId.isBlank()) {
 			return;
 		}
 		// 문구(title/body)는 이벤트 상세(킬러/피해자·양팀 카운트)를 아는 LiveObjectEventRecorder 가 완성한다.
 		// 여기서는 구독 매칭용 발송만 담당한다.
-		MobilePushMessage message = new MobilePushMessage(
-				title, body, liveEventData(matchId, setNumber, eventSubType), translations);
+		Map<String, String> data = liveEventData(matchId, setNumber, eventSubType);
+		MobilePushMessage message = new MobilePushMessage(title, body, data, translations,
+				spoilerFree == null ? null : spoilerFree.withData(data));
 		// 팀 구독자: acting 팀이 LCK 로 해석될 때만. (비LCK 팀은 팀 구독 대상이 아니다)
 		resolveLckTeam(actingEsportsTeamId).ifPresent(team ->
 				fanOut(TYPE_LIVE_EVENT, eventSubType, matchId, setNumber, eventOrder, team.getId(), message));
@@ -474,14 +487,20 @@ public class TeamLiveEventPushService {
 		// 알림함(마이구독 피드)은 발송 '전에' 남긴다 — 근거는 PlayerSoloRankPushService 의
 		// 같은 지점 주석 참고(발송 뒤에 기록하면 푸시 받고 바로 마이구독을 열었을 때 비어 있다).
 		long reservedAt = System.nanoTime();
-		recordFeedAll(List.copyOf(tokensByMember.keySet()), eventType, message);
+		// 스포일러 방지를 켠 회원은 알림함에도 결과를 뺀 문구로 남긴다 — 푸시에서 가린 결과가 알림함에서 드러나면 안 된다.
+		List<MemberSpoilerShield> shields = quietAwarePushSender.spoilerShields(tokensByMember.keySet(), message);
+		Set<Long> shieldedIds = shields.stream().map(MemberSpoilerShield::memberId).collect(Collectors.toSet());
+		Map<Boolean, List<Long>> feedTargets = tokensByMember.keySet().stream()
+				.collect(Collectors.partitioningBy(shieldedIds::contains));
+		recordFeedAll(feedTargets.get(false), eventType, message);
+		recordFeedAll(feedTargets.get(true), eventType, message.spoilerFree());
 		long feedRecordedAt = System.nanoTime();
 
 		List<String> allTokens = tokensByMember.values().stream().flatMap(List::stream).toList();
 		QuietAwarePushSender.Outcome outcome;
 		try {
 			// 잠자기 회원은 발송에서 빠지고 알림함에만 남는다. 나머지는 한 번에 멀티캐스트.
-			outcome = quietAwarePushSender.send(tokensByMember, message);
+			outcome = quietAwarePushSender.send(tokensByMember, message, shields);
 		} catch (Exception e) {
 			// 발송 자체가 실패하면 예약한 구독자 전원을 FAILED 로 남긴다(재예약 대상이 된다).
 			markFailedAll(tokensByMember.keySet(), matchId, setNumber, eventType, eventOrder,
@@ -651,7 +670,7 @@ public class TeamLiveEventPushService {
 		boolean ended = TYPE_SET_END.equals(eventType);
 		// 매치 스코어를 알면 "T1 1 vs 2 HLE" 로 경기 흐름을 보여준다.
 		String line = ended && matchScoreLine != null ? matchScoreLine : matchup;
-		return MobilePushMessage.localized(
+		MobilePushMessage message = MobilePushMessage.localized(
 				language -> titleLine(
 						teamName,
 						ended ? setPhase(resolved.bestOf(), setNumber, language)
@@ -659,6 +678,8 @@ public class TeamLiveEventPushService {
 						ended, language),
 				language -> bodyLine(line, setPhase(resolved.bestOf(), setNumber, language), ended, language),
 				baseData(eventType, matchId, setNumber, resolved));
+		return resolved.score() == null ? message : message.withSpoilerFree(buildMatchEventMessage(
+				eventType, matchId, setNumber, teamName, blueTeamName, redTeamName, null, resolved.withoutScore()));
 	}
 
 	/** 모바일 계약: data.type / data.matchId / data.setNumber 는 모두 String. */

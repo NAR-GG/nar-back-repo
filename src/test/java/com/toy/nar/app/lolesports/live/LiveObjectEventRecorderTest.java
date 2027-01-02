@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.toy.nar.app.data.source.NotificationService;
 import com.toy.nar.app.lolesports.live.entity.LiveGameObjectEvent;
 import com.toy.nar.app.lolesports.live.repository.LiveGameObjectEventRepository;
+import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.app.mobile.push.TeamLiveEventPushService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -109,7 +110,7 @@ class LiveObjectEventRecorderTest {
 		@SuppressWarnings("unchecked")
 		ArgumentCaptor<Map<AppLanguage, LocalizedText>> translations = ArgumentCaptor.forClass(Map.class);
 		verify(pushService).notifyLiveEvent(
-				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any(), translations.capture());
+				eq("match-2"), eq(4), anyLong(), eq("team-blg"), eq("KILL"), title.capture(), any(), translations.capture(), any());
 		assertThat(title.getValue()).isEqualTo("ON님이 Zeus님을 처치했습니다");
 		assertThat(translations.getValue()).isEqualTo(Map.of(
 				AppLanguage.EN, new LocalizedText("ON slew Zeus", "Kills BILIBILI GAMING 1 vs 1 Hanwha Life Esports · Game 4"),
@@ -168,7 +169,7 @@ class LiveObjectEventRecorderTest {
 		when(pushService.isEnabled()).thenReturn(true);
 		doAnswer(invocation -> sentInTransaction.add(inTransaction.get()))
 				.when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(),
-						any(), any(), any(), any(), any());
+						any(), any(), any(), any(), any(), any());
 		LiveObjectEventRecorder txRecorder = new LiveObjectEventRecorder(
 				objectEventRepository, mock(NotificationService.class), pushService, leagueConfigService, tx);
 		when(leagueConfigService.isNotificationEnabled("LCK")).thenReturn(true);
@@ -206,11 +207,17 @@ class LiveObjectEventRecorderTest {
 		verify(pushService).notifyLiveEvent(
 				"match-3", 1, 7L, "team-kt", "TOWER", "KT 1번째 포탑 파괴", "KT 포탑 1 vs 0 HLE · 1세트", Map.of(
 						AppLanguage.EN, new LocalizedText("KT took their 1st tower", "KT Towers 1 vs 0 HLE · Game 1"),
-						AppLanguage.VI, new LocalizedText("KT đã phá hủy trụ đầu tiên", "Trụ: KT 1 vs 0 HLE · Ván 1")));
+						AppLanguage.VI, new LocalizedText("KT đã phá hủy trụ đầu tiên", "Trụ: KT 1 vs 0 HLE · Ván 1")),
+				new MobilePushMessage("KT 포탑 파괴", "KT vs HLE · 1세트", Map.of(), Map.of(
+						AppLanguage.EN, new LocalizedText("KT took a tower", "KT vs HLE · Game 1"),
+						AppLanguage.VI, new LocalizedText("KT đã phá hủy một trụ", "KT vs HLE · Ván 1"))));
 	}
 
 	private record Sent(String title, String body, LocalizedText en, LocalizedText vi) {
 	}
+
+	/** {@link #sentTexts} 로 나간 푸시의 스포일러 방지용 문구(순서 동일). */
+	private final List<MobilePushMessage> spoilerFree = new ArrayList<>();
 
 	/** T1(Blue) vs GEN(Red) 3세트. 10초 간격 프레임을 넣고 나간 푸시 문구를 순서대로 돌려준다. */
 	private List<Sent> sentTexts(String... frames) throws Exception {
@@ -225,9 +232,10 @@ class LiveObjectEventRecorderTest {
 		List<Sent> sent = new ArrayList<>();
 		doAnswer(invocation -> {
 			Map<AppLanguage, LocalizedText> translations = invocation.getArgument(7);
+			spoilerFree.add(invocation.getArgument(8));
 			return sent.add(new Sent(invocation.getArgument(5), invocation.getArgument(6),
 					translations.get(AppLanguage.EN), translations.get(AppLanguage.VI)));
-		}).when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(), any(), any(), any(), any(), any());
+		}).when(pushService).notifyLiveEvent(any(), anyInt(), anyLong(), any(), any(), any(), any(), any(), any());
 		List<String> stamped = new ArrayList<>();
 		for (int i = 0; i < frames.length; i++) {
 			stamped.add("{\"rfc460Timestamp\":\"2026-07-09T11:%02d:%02d.000Z\",%s}".formatted(i / 6, i % 6 * 10, frames[i]));
@@ -273,6 +281,9 @@ class LiveObjectEventRecorderTest {
 		assertThat(sent.get(1).body()).isEqualTo("T1 2용 vs 1용 GEN · 3세트");
 		assertThat(sent.get(1).en().body()).isEqualTo("T1 Dragons 2 vs 1 GEN · Game 3");
 		assertThat(sent.get(1).vi().body()).isEqualTo("Rồng: T1 2 vs 1 GEN · Ván 3");
+		assertThat(spoilerFree).extracting(MobilePushMessage::title)
+				.containsExactlyElementsOf(sent.stream().map(Sent::title).toList());
+		assertThat(spoilerFree).extracting(MobilePushMessage::body).containsOnly("T1 vs GEN · 3세트");
 	}
 
 	@Test
@@ -307,5 +318,12 @@ class LiveObjectEventRecorderTest {
 						new Sent("T1 2킬 달성", "T1 2 Kill vs 0 Kill GEN · 3세트",
 								new LocalizedText("T1 2 kills", "Kills T1 2 vs 0 GEN · Game 3"),
 								new LocalizedText("T1 đạt 2 mạng", "Mạng hạ gục: T1 2 vs 0 GEN · Ván 3")));
+		assertThat(spoilerFree).containsExactly(
+				new MobilePushMessage("T1 Faker 선취점 달성", "T1 vs GEN · 3세트", Map.of(), Map.of(
+						AppLanguage.EN, new LocalizedText("T1 Faker drew First Blood", "T1 vs GEN · Game 3"),
+						AppLanguage.VI, new LocalizedText("T1 Faker giành Chiến Công Đầu", "T1 vs GEN · Ván 3"))),
+				new MobilePushMessage("T1 킬 획득", "T1 vs GEN · 3세트", Map.of(), Map.of(
+						AppLanguage.EN, new LocalizedText("T1 got a kill", "T1 vs GEN · Game 3"),
+						AppLanguage.VI, new LocalizedText("T1 đã hạ gục đối thủ", "T1 vs GEN · Ván 3"))));
 	}
 }

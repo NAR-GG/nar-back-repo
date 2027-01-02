@@ -85,6 +85,21 @@ public class Member {
     @Column(name = "push_paused_until")
     private LocalDateTime pushPausedUntil;
 
+    /** 스포일러 방지: 앱 화면의 스코어·승패. 가리는 건 앱이고, 서버는 알림함 문구만 바꾼다. */
+    @ColumnDefault("false")
+    @Column(name = "in_app_result_hidden", nullable = false)
+    private boolean inAppResultHidden;
+
+    /** 스포일러 방지: 스코어·승패를 뺀 푸시를 받는다. 알림 자체는 그대로 온다. */
+    @ColumnDefault("false")
+    @Column(name = "push_score_hidden", nullable = false)
+    private boolean pushScoreHidden;
+
+    /** 스포일러 방지: 위젯·실시간 현황. 가리는 건 앱이다. */
+    @ColumnDefault("false")
+    @Column(name = "widget_score_hidden", nullable = false)
+    private boolean widgetScoreHidden;
+
     @Builder
     public Member(String name, String tag, String email) {
         this.name = name;
@@ -170,5 +185,11 @@ public class Member {
     /** 알림을 [until](KST)까지 멈춘다. null 이면 해제다. */
     public void pausePushUntil(LocalDateTime until) {
         this.pushPausedUntil = until;
+    }
+
+    public void updateSpoilerSettings(boolean inAppResultHidden, boolean pushScoreHidden, boolean widgetScoreHidden) {
+        this.inAppResultHidden = inAppResultHidden;
+        this.pushScoreHidden = pushScoreHidden;
+        this.widgetScoreHidden = widgetScoreHidden;
     }
 }

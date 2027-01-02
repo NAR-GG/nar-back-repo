@@ -41,6 +41,14 @@ public final class SoloRankMatchResultFormatter {
 		return line.toString();
 	}
 
+	/** 승패·KDA 를 뺀 문구. 예: "멜 경기 종료 · 28분". 스포일러 방지를 켠 회원에게 쓴다. */
+	public static String endedLine(String championName, Integer gameDurationSeconds) {
+		String line = resultLine(championName, null, null);
+		return gameDurationSeconds != null && gameDurationSeconds >= 60
+				? line + " · " + gameDurationSeconds / 60 + "분"
+				: line;
+	}
+
 	/**
 	 * 예: "18/1/11". 셋 중 하나라도 없으면 null 이다.
 	 *

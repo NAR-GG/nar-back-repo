@@ -89,7 +89,7 @@ class TeamLiveEventPushServiceBestOfTest {
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(1L));
 		when(pushGateway.isAvailable()).thenReturn(true);
-		when(quietAwarePushSender.send(any(), any()))
+		when(quietAwarePushSender.send(any(), any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of()));
 	}
 
@@ -110,7 +110,7 @@ class TeamLiveEventPushServiceBestOfTest {
 
 	private MobilePushMessage captureSentMessage() {
 		ArgumentCaptor<MobilePushMessage> captor = ArgumentCaptor.forClass(MobilePushMessage.class);
-		org.mockito.Mockito.verify(quietAwarePushSender).send(any(), captor.capture());
+		org.mockito.Mockito.verify(quietAwarePushSender).send(any(), captor.capture(), any());
 		return captor.getValue();
 	}
 
@@ -237,5 +237,40 @@ class TeamLiveEventPushServiceBestOfTest {
 		assertThat(message.translations()).isEqualTo(Map.of(
 				AppLanguage.EN, new LocalizedText("T1 match started", "T1 vs GEN · Match started"),
 				AppLanguage.VI, new LocalizedText("T1: Trận đấu đã bắt đầu", "T1 vs GEN · Trận đấu đã bắt đầu")));
+	}
+
+	@Test
+	@DisplayName("스포일러 방지용 세트 종료는 세 언어 문구와 data 어디에도 스코어가 없다")
+	void spoilerFreeSetEndHasNoScoreAnywhere() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(3, 1, 1)));
+
+		service.notifyMatchEvent("SET_END", "m1", 2, null, null, "BRO", "DNS");
+
+		assertThat(captureSentMessage().spoilerFree()).isEqualTo(new MobilePushMessage(
+				"BRO vs DNS 2세트 종료", "BRO vs DNS · 2세트 종료",
+				Map.of("type", "SET_END", "matchId", "m1", "setNumber", "2", "bestOf", "3"),
+				Map.of(AppLanguage.EN, new LocalizedText("BRO vs DNS Game 2 ended", "BRO vs DNS · Game 2 ended"),
+						AppLanguage.VI, new LocalizedText("BRO vs DNS: Ván 2 đã kết thúc",
+								"BRO vs DNS · Ván 2 đã kết thúc"))));
+	}
+
+	@Test
+	@DisplayName("세트 시작은 문구가 같고 data 의 스코어만 빠진다")
+	void spoilerFreeSetStartDropsScoreFromData() {
+		when(leagueMatchRepository.findById("m1")).thenReturn(Optional.of(match(5, 2, 1)));
+
+		service.notifyMatchEvent("SET_START", "m1", 4, null, null, "BRO", "DNS");
+
+		MobilePushMessage message = captureSentMessage();
+		assertThat(message.data()).containsEntry("blueScore", "2");
+		assertThat(message.spoilerFree().data()).doesNotContainKeys("blueScore", "redScore").containsEntry("bestOf", "5");
+		assertThat(message.spoilerFree().title()).isEqualTo(message.title());
+		assertThat(message.spoilerFree().body()).isEqualTo(message.body());
+	}
+
+	@Test
+	@DisplayName("1세트 시작처럼 스코어가 없으면 가릴 메시지도 없다")
+	void noScoreMeansNoSpoilerFreeMessage() {
+		assertThat(teamSubscriberStartMessage(3).spoilerFree()).isNull();
 	}
 }
