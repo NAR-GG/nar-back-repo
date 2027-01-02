@@ -59,6 +59,10 @@ public class Notice {
     @Column(name = "action_url", length = 500)
     private String actionUrl;
 
+    /** 푸시를 발송한 시각. 게시를 내려도 지우지 않는다 — 공지 하나에 푸시는 한 번뿐이다. */
+    @Column(name = "push_sent_at")
+    private LocalDateTime pushSentAt;
+
     /** 조회수. 증가는 NoticeRepository 의 UPDATE 쿼리로만 한다(updatedAt 을 건드리지 않도록). */
     @Column(name = "view_count", nullable = false)
     private long viewCount;
@@ -107,6 +111,19 @@ public class Notice {
         } else {
             publishedAt = null;
         }
+    }
+
+    public boolean isPublished() {
+        return publishedAt != null;
+    }
+
+    /** 푸시 발송 권한을 얻는다. 이미 보낸 공지면 false. */
+    public boolean claimPush() {
+        if (pushSentAt != null) {
+            return false;
+        }
+        pushSentAt = LocalDateTime.now();
+        return true;
     }
 
     @PrePersist

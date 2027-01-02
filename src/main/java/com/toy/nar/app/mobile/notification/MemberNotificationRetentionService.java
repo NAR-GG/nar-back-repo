@@ -55,6 +55,8 @@ public class MemberNotificationRetentionService {
 		retentionDays.put(MemberNotificationType.PLAYER_SOLO_RANK_STARTED, soloRankDays);
 		retentionDays.put(MemberNotificationType.SET_START, setDays);
 		retentionDays.put(MemberNotificationType.SET_END, setDays);
+		// 게시할 때마다 회원 수만큼 생기지만 드물다. 지난 공지는 공지 목록에 계속 남는다.
+		retentionDays.put(MemberNotificationType.SERVICE_NOTICE, setDays);
 		// 커뮤니티 4종은 한 값으로 묶는다 — 생성량이 유형별로 갈릴 만큼 크지 않고,
 		// 댓글 알림은 열람 후에도 "어느 글이었지" 하고 되찾는 용도가 있어 SET 와 같은 30일.
 		retentionDays.put(MemberNotificationType.COMMUNITY_COMMENT, communityDays);

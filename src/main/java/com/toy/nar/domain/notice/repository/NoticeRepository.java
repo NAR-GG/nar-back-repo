@@ -1,17 +1,24 @@
 package com.toy.nar.domain.notice.repository;
 
 import com.toy.nar.domain.notice.entity.Notice;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface NoticeRepository extends JpaRepository<Notice, Long> {
+
+    /** 저장·삭제용. 같은 공지의 게시 요청이 겹쳐도 알림함 적재와 푸시가 한 번만 되도록 잠근다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Notice n where n.id = :id")
+    Optional<Notice> findByIdForUpdate(@Param("id") Long id);
 
     /** 앱 공지 목록 — 일반 공지(slug 없음)의 발행분만, 고정 공지 먼저 그 안에서 최신 발행순. */
     Page<Notice> findByPublishedAtIsNotNullAndSlugIsNullOrderByPinnedDescPublishedAtDesc(Pageable pageable);

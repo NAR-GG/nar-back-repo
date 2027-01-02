@@ -16,5 +16,7 @@ public enum MemberNotificationType {
 	COMMUNITY_REPLY,
 	COMMUNITY_LIKE,
 	COMMUNITY_REPORT_RESULT,
-	COMMUNITY_RESTRICTION
+	COMMUNITY_RESTRICTION,
+	/** 서비스 공지. 이 종류를 모르는 기존 앱을 위해, 명시적으로 요청할 때만 내려준다. */
+	SERVICE_NOTICE
 }
