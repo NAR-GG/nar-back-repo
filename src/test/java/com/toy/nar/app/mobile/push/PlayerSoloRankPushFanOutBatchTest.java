@@ -72,7 +72,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START")))
 				.thenReturn(List.of(7L, 8L));
 		// 8번 회원은 잠자기라 발송에서 빠졌다.
-		when(quietAwarePushSender.send(any(), any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
+		when(quietAwarePushSender.send(any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
 				new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of(8L)));
 
 		notifyGame();
@@ -95,13 +95,13 @@ class PlayerSoloRankPushFanOutBatchTest {
 				device(3L, member(9L), "token-3"));
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START")))
 				.thenReturn(List.of(7L, 8L, 9L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(3, 0, List.of(), List.of("token-1", "token-2", "token-3")), List.of()));
 
 		notifyGame();
 
 		ArgumentCaptor<Map<Long, List<String>>> byMember = ArgumentCaptor.forClass(Map.class);
-		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any(), any());
+		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any());
 		assertThat(byMember.getValue().values().stream().flatMap(List::stream).toList())
 				.containsExactly("token-1", "token-2", "token-3");
 		verify(pushGateway, never()).send(any(), any());
@@ -117,7 +117,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		givenSubscribers(device(1L, member(7L), "token-1"), device(2L, member(8L), "token-2"));
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"))).thenReturn(List.of(7L, 8L));
 		// token-2 만 성공
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 1, List.of(), List.of("token-2")), List.of()));
 
 		notifyGame();
@@ -136,13 +136,13 @@ class PlayerSoloRankPushFanOutBatchTest {
 	void 예약되지_않은_구독자는_발송_대상에서_빠진다() {
 		givenSubscribers(device(1L, member(7L), "token-1"), device(2L, member(8L), "token-2"));
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"))).thenReturn(List.of(8L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 0, List.of(), List.of("token-2")), List.of()));
 
 		notifyGame();
 
 		ArgumentCaptor<Map<Long, List<String>>> byMember = ArgumentCaptor.forClass(Map.class);
-		verify(quietAwarePushSender).send(byMember.capture(), any(), any());
+		verify(quietAwarePushSender).send(byMember.capture(), any());
 		assertThat(byMember.getValue().values().stream().flatMap(List::stream).toList())
 				.containsExactly("token-2");
 	}
@@ -155,7 +155,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 
 		notifyGame();
 
-		verify(quietAwarePushSender, never()).send(any(), any(), any());
+		verify(quietAwarePushSender, never()).send(any(), any());
 	}
 
 	@Test
@@ -163,7 +163,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 	void 발송_예외시_예약자_전원을_실패로_남긴다() {
 		givenSubscribers(device(1L, member(7L), "token-1"), device(2L, member(8L), "token-2"));
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"))).thenReturn(List.of(7L, 8L));
-		when(quietAwarePushSender.send(any(), any(), any())).thenThrow(new IllegalStateException("firebase down"));
+		when(quietAwarePushSender.send(any(), any())).thenThrow(new IllegalStateException("firebase down"));
 
 		notifyGame();
 
@@ -181,7 +181,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 	void 피드를_발송_전에_남긴다() {
 		givenSubscribers(device(1L, member(7L), "token-1"));
 		when(deliveryRepository.reserveAll(any(), eq(PLAYER_ID), eq(GAME_ID), eq("START"))).thenReturn(List.of(7L));
-		when(quietAwarePushSender.send(any(), any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
+		when(quietAwarePushSender.send(any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
 				new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of()));
 
 		notifyGame();
@@ -191,7 +191,7 @@ class PlayerSoloRankPushFanOutBatchTest {
 		InOrder order = inOrder(notificationService, quietAwarePushSender,
 				cheerRepository);
 		order.verify(notificationService).recordAll(any(), any(), anyString(), any(), any(), any());
-		order.verify(quietAwarePushSender).send(any(), any(), any());
+		order.verify(quietAwarePushSender).send(any(), any());
 	}
 
 	private void notifyGame() {

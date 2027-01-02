@@ -71,7 +71,7 @@ public class QuietAwarePushSender {
 		}
 	}
 
-	/** 결과가 없는 알림(커뮤니티 등)용. */
+	/** 경기 스코어가 없는 알림(솔랭·커뮤니티)용. 스포일러 방지 설정과 상관없이 그대로 보낸다. */
 	public Outcome send(Map<Long, List<String>> tokensByMember, MobilePushMessage message) {
 		return send(tokensByMember, message, List.of());
 	}

@@ -9,6 +9,7 @@ import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.app.mobile.push.MobilePushGateway;
 import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.app.mobile.push.MobilePushResult;
+import com.toy.nar.app.mobile.push.PlayerSoloRankPushService;
 import com.toy.nar.app.mobile.push.QuietAwarePushSender;
 import com.toy.nar.app.mobile.push.QuietHoursResolver;
 import com.toy.nar.app.mobile.push.TeamLiveEventPushService;
@@ -16,6 +17,9 @@ import com.toy.nar.domain.member.repository.MemberDeviceRepository;
 import com.toy.nar.domain.member.repository.MemberNotificationRepository;
 import com.toy.nar.domain.member.repository.MemberRepository;
 import com.toy.nar.domain.member.repository.MemberTeamEventPushDeliveryRepository;
+import com.toy.nar.domain.member.repository.PlayerSoloRankPushDeliveryRepository;
+import com.toy.nar.domain.participant.entity.Player;
+import com.toy.nar.domain.participant.repository.PlayerSoloRankCheerRepository;
 import com.toy.nar.domain.participant.repository.TeamExternalIdentityRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -96,12 +100,15 @@ class SpoilerFreePushMySqlIntegrationTest {
 	@Autowired
 	private MemberTeamEventPushDeliveryRepository deliveryRepository;
 	@Autowired
+	private PlayerSoloRankPushDeliveryRepository soloRankDeliveryRepository;
+	@Autowired
 	private JdbcTemplate jdbc;
 	@Autowired
 	private EntityManagerFactory emf;
 
 	private final Map<String, MobilePushMessage> sentByToken = new HashMap<>();
 	private TeamLiveEventPushService service;
+	private PlayerSoloRankPushService soloRankService;
 
 	@BeforeEach
 	void setUp() {
@@ -115,12 +122,18 @@ class SpoilerFreePushMySqlIntegrationTest {
 		when(matches.findById(MATCH_ID)).thenReturn(Optional.of(LeagueMatch.builder()
 				.id(MATCH_ID).blueTeamName("T1").redTeamName("GEN").blueScore(1).redScore(1).bestOf(5)
 				.matchDate(LocalDateTime.of(2027, 1, 1, 17, 0)).build()));
+		MemberNotificationService notificationService =
+				new MemberNotificationService(notificationRepository, memberRepository);
+		QuietAwarePushSender sender = new QuietAwarePushSender(gateway,
+				new QuietHoursResolver(memberRepository, Clock.systemUTC()), deviceRepository, memberRepository);
+		soloRankService = new PlayerSoloRankPushService(
+				deviceRepository, soloRankDeliveryRepository, gateway, notificationService, sender,
+				mock(PlayerSoloRankCheerRepository.class), null);
 		service = new TeamLiveEventPushService(
 				deviceRepository, deliveryRepository, mock(TeamExternalIdentityRepository.class), matches, gateway,
-				new MemberNotificationService(notificationRepository, memberRepository),
+				notificationService,
 				mock(WorldsService.class), mock(NaverEsportsScoreClient.class),
-				new QuietAwarePushSender(gateway, new QuietHoursResolver(memberRepository, Clock.systemUTC()),
-						deviceRepository, memberRepository),
+				sender,
 				mock(LeagueMatchService.class));
 		ReflectionTestUtils.setField(service, "fcmNotificationEnabled", true);
 	}
@@ -165,6 +178,34 @@ class SpoilerFreePushMySqlIntegrationTest {
 				.containsEntry("body_en", "T1 vs GEN · Game 2 ended")
 				.containsEntry("body_vi", "T1 vs GEN · Ván 2 đã kết thúc")
 				.containsEntry("scored", 0L));
+	}
+
+	@Test
+	void 솔랭_종료는_스포일러_방지를_켜도_승패와_KDA_가_그대로다() {
+		jdbc.update("INSERT INTO players (player_id, player_name) VALUES (10, 'Faker')");
+		subscribe(1, "", "ko");
+		subscribe(2, "push_score_hidden", "ko");
+		subscribe(3, "in_app_result_hidden", "ko");
+		jdbc.update("UPDATE member SET in_app_result_hidden = 1, widget_score_hidden = 1 WHERE id = 2");
+		jdbc.update("INSERT INTO member_favorite_player (member_id, player_id, end_enabled)"
+				+ " VALUES (1, 10, 1), (2, 10, 1), (3, 10, 1)");
+		Player player = mock(Player.class);
+		when(player.getId()).thenReturn(10L);
+		when(player.getName()).thenReturn("Faker");
+
+		soloRankService.notifySubscribersPostGame(
+				player, "game-1", "아리", "ahri.png", "아리로 승리 · 18/1/11 · 28분", true, "18/1/11", 1694, null);
+
+		assertThat(sentByToken).containsOnlyKeys("t1", "t2", "t3");
+		assertThat(sentByToken.get("t1").body()).isEqualTo("아리로 승리 · 18/1/11 · 28분");
+		assertThat(sentByToken.get("t1").data()).containsEntry("win", "true").containsEntry("kda", "18/1/11");
+		assertThat(sentByToken.get("t2")).isEqualTo(sentByToken.get("t1"));
+		assertThat(sentByToken.get("t3")).isEqualTo(sentByToken.get("t1"));
+		List<Map<String, Object>> feeds = jdbc.queryForList("SELECT title, body, body_en, body_vi,"
+				+ " JSON_UNQUOTE(data->'$.win') AS win, JSON_UNQUOTE(data->'$.kda') AS kda FROM member_notification");
+		assertThat(feeds).hasSize(3).allSatisfy(feed -> assertThat(feed).isEqualTo(feeds.getFirst()));
+		assertThat(feeds.getFirst()).containsEntry("body", "아리로 승리 · 18/1/11 · 28분")
+				.containsEntry("win", "true").containsEntry("kda", "18/1/11");
 	}
 
 	@Test

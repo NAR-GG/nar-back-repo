@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Mobile. 스포일러 방지 설정", description = "스코어·승패 가리기. 푸시와 알림함 문구는 서버가, 앱 화면과 위젯은 앱이 가린다")
+@Tag(name = "Mobile. 스포일러 방지 설정", description = "경기 스코어·승패 가리기(솔랭은 가리지 않는다). 푸시와 알림함 문구는 서버가, 앱 화면과 위젯은 앱이 가린다")
 @SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api/mobile/me/spoiler-settings")

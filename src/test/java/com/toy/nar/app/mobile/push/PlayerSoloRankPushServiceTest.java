@@ -69,7 +69,7 @@ class PlayerSoloRankPushServiceTest {
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "START"))
 				.thenReturn(List.of(first, second));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("START"))).thenReturn(List.of(7L, 8L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 1, List.of("token-2"), List.of("token-1")), List.of()));
 
 		service.notifySubscribers(player, "game-1", "아리", "ahri.png", "솔로 랭크", "https://www.op.gg/summoners/kr/Faker-KR1");
@@ -88,7 +88,7 @@ class PlayerSoloRankPushServiceTest {
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "START"))
 				.thenReturn(List.of(first, second));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("START"))).thenReturn(List.of(7L, 8L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(2, 0, List.of(), List.of("token-1", "token-2")), List.of()));
 
 		service.notifySubscribers(player, "game-1", "아리", "ahri.png", "솔로 랭크", "https://www.op.gg/summoners/kr/Faker-KR1");
@@ -114,8 +114,7 @@ class PlayerSoloRankPushServiceTest {
 								AppLanguage.EN, new LocalizedText(
 										"Faker started a ranked game", "Playing 아리 · Send a cheer!"),
 								AppLanguage.VI, new LocalizedText(
-										"Faker đã bắt đầu một trận xếp hạng", "Đang chơi 아리 · Hãy gửi lời cổ vũ!"))),
-				List.of());
+										"Faker đã bắt đầu một trận xếp hạng", "Đang chơi 아리 · Hãy gửi lời cổ vũ!"))));
 	}
 
 	@Test
@@ -125,7 +124,7 @@ class PlayerSoloRankPushServiceTest {
 
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "END")).thenReturn(List.of(device));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("END"))).thenReturn(List.of(7L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(
 						new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of()));
 
@@ -134,7 +133,7 @@ class PlayerSoloRankPushServiceTest {
 				"https://www.op.gg/summoners/kr/Faker-KR1");
 
 		ArgumentCaptor<MobilePushMessage> captor = ArgumentCaptor.forClass(MobilePushMessage.class);
-		verify(quietAwarePushSender).send(eq(Map.of(7L, List.of("token-1"))), captor.capture(), any());
+		verify(quietAwarePushSender).send(eq(Map.of(7L, List.of("token-1"))), captor.capture());
 		MobilePushMessage sent = captor.getValue();
 		assertThat(sent.title()).isEqualTo("Faker 선수가 솔랭을 끝냈어요");
 		assertThat(sent.body()).isEqualTo("아리로 승리 · 18/1/11");
@@ -157,7 +156,7 @@ class PlayerSoloRankPushServiceTest {
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "END"))
 				.thenReturn(List.of(device(1L, member(7L), "token-1")));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("END"))).thenReturn(List.of(7L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(
 						new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of()));
 		when(cheerRepository.totals(List.of(10L), List.of("game-1")))
@@ -167,24 +166,13 @@ class PlayerSoloRankPushServiceTest {
 				player, "game-1", "아리", "ahri.png", "아리로 승리 · 18/1/11", true, "18/1/11", 1694, null);
 
 		ArgumentCaptor<MobilePushMessage> captor = ArgumentCaptor.forClass(MobilePushMessage.class);
-		verify(quietAwarePushSender).send(any(), captor.capture(), any());
+		verify(quietAwarePushSender).send(any(), captor.capture());
 		assertThat(captor.getValue().body()).isEqualTo("아리로 승리 · 18/1/11 · 응원 1,234개");
 		assertThat(captor.getValue().translations().get(AppLanguage.EN).body())
 				.isEqualTo("아리 Win · 18/1/11 · 28m · 1,234 cheers");
 		assertThat(captor.getValue().translations().get(AppLanguage.VI)).isEqualTo(new LocalizedText(
 				"Faker đã kết thúc trận xếp hạng", "아리 thắng · 18/1/11 · 28 phút · 1.234 lượt cổ vũ"));
 		assertThat(captor.getValue().data()).containsEntry("cheerTotal", "1234");
-
-		// 스포일러 방지용: 승패·KDA 만 빠지고 경기 시간·응원 합계는 남는다.
-		MobilePushMessage spoilerFree = captor.getValue().spoilerFree();
-		assertThat(spoilerFree.title()).isEqualTo(captor.getValue().title());
-		assertThat(spoilerFree.body()).isEqualTo("아리 경기 종료 · 28분 · 응원 1,234개");
-		assertThat(spoilerFree.translations().get(AppLanguage.EN).body())
-				.isEqualTo("아리 game ended · 28m · 1,234 cheers");
-		assertThat(spoilerFree.translations().get(AppLanguage.VI).body())
-				.isEqualTo("아리 · trận đấu đã kết thúc · 28 phút · 1.234 lượt cổ vũ");
-		assertThat(spoilerFree.data()).doesNotContainKeys("win", "kda")
-				.containsEntry("eventType", "END").containsEntry("gameDurationSeconds", "1694");
 	}
 
 	@Test
@@ -194,7 +182,7 @@ class PlayerSoloRankPushServiceTest {
 
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "END")).thenReturn(List.of(device));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("END"))).thenReturn(List.of(7L));
-		when(quietAwarePushSender.send(any(), any(), any()))
+		when(quietAwarePushSender.send(any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(
 						new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of()));
 
@@ -203,11 +191,10 @@ class PlayerSoloRankPushServiceTest {
 				"https://www.op.gg/summoners/kr/Faker-KR1");
 
 		ArgumentCaptor<MobilePushMessage> captor = ArgumentCaptor.forClass(MobilePushMessage.class);
-		verify(quietAwarePushSender).send(any(), captor.capture(), any());
+		verify(quietAwarePushSender).send(any(), captor.capture());
 		assertThat(captor.getValue().data())
 				.containsEntry("eventType", "END")
 				.doesNotContainKeys("win", "kda", "gameDurationSeconds");
-		assertThat(captor.getValue().spoilerFree()).isNull();
 	}
 
 	@Test
@@ -219,7 +206,7 @@ class PlayerSoloRankPushServiceTest {
 
 		service.notifySubscribers(player, "game-1", "아리", "ahri.png", "솔로 랭크", "https://www.op.gg/summoners/kr/Faker-KR1");
 
-		verify(quietAwarePushSender, never()).send(any(), any(), any());
+		verify(quietAwarePushSender, never()).send(any(), any());
 	}
 
 	@Test
@@ -228,7 +215,7 @@ class PlayerSoloRankPushServiceTest {
 		MemberDevice device = device(1L, member(7L), "token");
 		when(deviceRepository.findActiveDevicesBySubscribedPlayerId(10L, "START")).thenReturn(List.of(device));
 		when(deliveryRepository.reserveAll(any(), eq(10L), eq("game-1"), eq("START"))).thenReturn(List.of(7L));
-		when(quietAwarePushSender.send(any(), any(), any())).thenThrow(new IllegalStateException("firebase down"));
+		when(quietAwarePushSender.send(any(), any())).thenThrow(new IllegalStateException("firebase down"));
 
 		assertThatCode(() -> service.notifySubscribers(player, "game-1", "아리", "ahri.png", "솔로 랭크", "https://www.op.gg/summoners/kr/Faker-KR1"))
 				.doesNotThrowAnyException();

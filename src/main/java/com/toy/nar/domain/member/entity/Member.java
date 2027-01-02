@@ -90,7 +90,7 @@ public class Member {
     @Column(name = "in_app_result_hidden", nullable = false)
     private boolean inAppResultHidden;
 
-    /** 스포일러 방지: 스코어·승패를 뺀 푸시를 받는다. 알림 자체는 그대로 온다. */
+    /** 스포일러 방지: 스코어·승패를 뺀 경기 푸시를 받는다(솔랭은 그대로). 알림 자체는 그대로 온다. */
     @ColumnDefault("false")
     @Column(name = "push_score_hidden", nullable = false)
     private boolean pushScoreHidden;

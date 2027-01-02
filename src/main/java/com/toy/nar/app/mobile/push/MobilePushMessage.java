@@ -10,8 +10,8 @@ import java.util.function.Function;
  * 푸시 한 건. {@code title}·{@code body} 는 한국어 원문이고, {@code translations} 는 그 언어 기기
  * (member_device.language)에 보낼 문구다. 번역이 없는 언어의 기기에는 한국어 문구가 간다.
  *
- * <p>{@code spoilerFree} 는 스포일러 방지를 켠 회원에게 대신 보낼, 스코어·승패를 뺀 메시지다(data 포함).
- * 가릴 것이 없는 알림이면 null 이다.</p>
+ * <p>{@code spoilerFree} 는 스포일러 방지를 켠 회원에게 대신 보낼, 경기 스코어·승패를 뺀 메시지다(data 포함).
+ * 가릴 것이 없는 알림이면 null 이다. 솔랭 결과는 가리지 않으므로 항상 null 이다.</p>
  */
 public record MobilePushMessage(
 		String title,
