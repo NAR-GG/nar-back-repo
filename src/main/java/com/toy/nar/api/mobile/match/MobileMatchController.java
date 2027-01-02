@@ -12,6 +12,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -65,10 +66,11 @@ public class MobileMatchController {
 			@Parameter(description = "이전 응답의 prevCursor. 이 커서보다 과거 경기를 과거→미래 순으로 받습니다")
 			@RequestParam(required = false) String before,
 			@Parameter(description = "UTC 기준 오프셋(분, 동쪽 +). 날짜·시각을 이 기준으로 해석·표시. 생략하면 540(KST). 범위 -720~840", example = "540")
-			@RequestParam(required = false) Integer utcOffset) {
+			@RequestParam(required = false) Integer utcOffset,
+			@AuthenticationPrincipal Long memberId) {
 		return ResponseEntity.ok(mobileScheduleService.getMatchPage(
 				league, teamId, seasonYear, split, cursor, size, from, around, before,
-				MobileScheduleService.resolveOffset(utcOffset)));
+				MobileScheduleService.resolveOffset(utcOffset), memberId));
 	}
 
 	@Operation(
@@ -80,8 +82,10 @@ public class MobileMatchController {
 			@Parameter(description = "매치 ID", example = "113990000000000001")
 			@PathVariable String matchId,
 			@Parameter(description = "UTC 기준 오프셋(분, 동쪽 +). date·scheduledTime을 이 기준으로 표시. 생략하면 540(KST). 범위 -720~840", example = "540")
-			@RequestParam(required = false) Integer utcOffset) {
-		return ResponseEntity.ok(mobileScheduleService.getMatch(matchId, MobileScheduleService.resolveOffset(utcOffset)));
+			@RequestParam(required = false) Integer utcOffset,
+			@AuthenticationPrincipal Long memberId) {
+		return ResponseEntity.ok(mobileScheduleService.getMatch(
+				matchId, MobileScheduleService.resolveOffset(utcOffset), memberId));
 	}
 
 	@Operation(

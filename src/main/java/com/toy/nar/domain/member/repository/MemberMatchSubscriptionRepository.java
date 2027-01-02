@@ -9,7 +9,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 public interface MemberMatchSubscriptionRepository
 		extends JpaRepository<MemberMatchSubscription, Long> {
@@ -30,6 +32,16 @@ public interface MemberMatchSubscriptionRepository
 			WHERE subscription.member.id = :memberId
 			""")
 	List<String> findMatchIdsByMemberId(@Param("memberId") Long memberId);
+
+	/** 주어진 경기 중 회원이 구독한 것. 경기 목록의 벨 상태를 한 번에 채운다. */
+	@Query("""
+			SELECT subscription.matchId
+			FROM MemberMatchSubscription subscription
+			WHERE subscription.member.id = :memberId
+			  AND subscription.matchId IN :matchIds
+			""")
+	Set<String> findSubscribedMatchIds(
+			@Param("memberId") Long memberId, @Param("matchIds") Collection<String> matchIds);
 
 	// 백오피스 구독 탭: 구독자가 1명 이상인 경기만(인기순, 동수면 최신 경기 우선).
 	// 전체 경기는 대부분 구독자 0이라 INNER JOIN 으로 걸러낸다. q 는 경기명·팀명 검색,

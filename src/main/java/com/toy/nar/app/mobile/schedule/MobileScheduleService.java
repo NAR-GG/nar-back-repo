@@ -17,6 +17,7 @@ import com.toy.nar.app.mobile.schedule.dto.MobileScheduleListResponse;
 import com.toy.nar.common.error.ErrorCode;
 import com.toy.nar.common.error.exception.CustomException;
 import com.toy.nar.common.util.NameNormalizer;
+import com.toy.nar.domain.member.repository.MemberMatchSubscriptionRepository;
 import com.toy.nar.domain.participant.entity.Team;
 import com.toy.nar.domain.participant.repository.TeamRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,10 +36,12 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.function.Function;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -62,6 +65,11 @@ public class MobileScheduleService {
 	 * {@code LiveStateStore} 의 stale 제거(3분)와 같은 값으로 둬서 두 경로가 같은 리듬으로 움직인다.
 	 */
 	private static final java.time.Duration LIVE_FRAME_FRESHNESS = java.time.Duration.ofMinutes(3);
+	/**
+	 * 시작 시각이 이만큼 지난 미완료 경기는 알림 신청 목록에서 뺀다. 업스트림이 끝난 경기를 unstarted 로
+	 * 방치하는 경우가 있어(KESPA·EWC), 상태만 보면 그 경기가 목록과 건수에 영원히 남는다.
+	 */
+	private static final java.time.Duration SUBSCRIBED_MATCH_GRACE = java.time.Duration.ofDays(1);
 	/** 세트 상태 — 종료(라이브 데이터 보유). 승리 팀은 이 상태에서만 노출한다. */
 	private static final String STATUS_ENDED = "ENDED";
 	private static final String CURSOR_DELIMITER = "|";
@@ -90,6 +98,7 @@ public class MobileScheduleService {
 	private final TeamRepository teamRepository;
 	private final LiveStateStore liveStateStore;
 	private final LiveGameMinuteSnapshotRepository minuteSnapshotRepository;
+	private final MemberMatchSubscriptionRepository matchSubscriptionRepository;
 
 	public MobileScheduleFilterResponse getFilters(String league) {
 		String normalizedLeague = normalizeLeague(league);
@@ -180,11 +189,12 @@ public class MobileScheduleService {
 	}
 
 	public MobileScheduleListResponse getDailySchedules(LocalDate date, List<String> league, List<Long> teamId) {
-		return getDailySchedules(date, league, teamId, DEFAULT_OFFSET);
+		return getDailySchedules(date, league, teamId, DEFAULT_OFFSET, null);
 	}
 
+	/** {@code memberId} 는 로그인 회원(비로그인이면 null). 경기별 알림 신청 여부를 채우는 데만 쓴다. */
 	public MobileScheduleListResponse getDailySchedules(
-			LocalDate date, List<String> league, List<Long> teamId, ZoneOffset offset) {
+			LocalDate date, List<String> league, List<Long> teamId, ZoneOffset offset, Long memberId) {
 		if (date == null) {
 			throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
 		}
@@ -193,10 +203,7 @@ public class MobileScheduleService {
 		LocalDateTime startUtc = MatchDateWindow.toUtc(date.atStartOfDay(), offset);
 		LocalDateTime endUtc = MatchDateWindow.toUtc(date.plusDays(1).atStartOfDay(), offset);
 		List<LeagueMatch> found = findMatches(normalizedLeagues, teamFilters, startUtc, endUtc);
-		Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId = loadGames(found);
-		List<MobileScheduleListResponse.MobileMatchSummary> matches = found.stream()
-				.map(match -> toMatchSummary(match, gamesByMatchId, offset))
-				.toList();
+		List<MobileScheduleListResponse.MobileMatchSummary> matches = toMatchSummaries(found, offset, memberId);
 
 		return new MobileScheduleListResponse(date.toString(), echoLeague(normalizedLeagues), echoTeamId(teamId), matches);
 	}
@@ -227,7 +234,7 @@ public class MobileScheduleService {
 			LocalDate from,
 			LocalDate around,
 			String before) {
-		return getMatchPage(league, teamId, seasonYear, seasonSplit, cursor, size, from, around, before, DEFAULT_OFFSET);
+		return getMatchPage(league, teamId, seasonYear, seasonSplit, cursor, size, from, around, before, DEFAULT_OFFSET, null);
 	}
 
 	/**
@@ -268,7 +275,8 @@ public class MobileScheduleService {
 			LocalDate from,
 			LocalDate around,
 			String before,
-			ZoneOffset offset) {
+			ZoneOffset offset,
+			Long memberId) {
 		boolean hasAround = around != null;
 		boolean hasBefore = before != null && !before.isBlank();
 		boolean hasCursor = cursor != null && !cursor.isBlank();
@@ -287,11 +295,13 @@ public class MobileScheduleService {
 
 		if (hasAround) {
 			return matchPageAround(
-					normalizedLeague, leagueParam, teamId, teamFilter, seasonYear, normalizedSplit, pageSize, around, offset);
+					normalizedLeague, leagueParam, teamId, teamFilter, seasonYear, normalizedSplit, pageSize, around, offset,
+					memberId);
 		}
 		if (hasBefore) {
 			return matchPageBefore(
-					normalizedLeague, leagueParam, teamId, teamFilter, seasonYear, normalizedSplit, pageSize, before, offset);
+					normalizedLeague, leagueParam, teamId, teamFilter, seasonYear, normalizedSplit, pageSize, before, offset,
+					memberId);
 		}
 
 		MatchCursor matchCursor = decodeCursor(cursor);
@@ -308,7 +318,7 @@ public class MobileScheduleService {
 		List<LeagueMatch> page = fetched.size() > pageSize ? fetched.subList(0, pageSize) : fetched;
 		String nextCursor = fetched.size() > pageSize ? encodeCursor(page.getLast()) : null;
 
-		return MobileMatchPageResponse.forward(normalizedLeague, teamId, toMatchSummaries(page, offset), nextCursor);
+		return MobileMatchPageResponse.forward(normalizedLeague, teamId, toMatchSummaries(page, offset, memberId), nextCursor);
 	}
 
 	/**
@@ -330,7 +340,8 @@ public class MobileScheduleService {
 			String seasonSplit,
 			int pageSize,
 			LocalDate around,
-			ZoneOffset offset) {
+			ZoneOffset offset,
+			Long memberId) {
 		LocalDateTime anchorUtc = MatchDateWindow.toUtc(around.atStartOfDay(), offset);
 		int futureSize = pageSize / 2 + pageSize % 2;
 		int pastSize = pageSize - futureSize;
@@ -355,7 +366,7 @@ public class MobileScheduleService {
 		return new MobileMatchPageResponse(
 				normalizedLeague,
 				teamId,
-				toMatchSummaries(page, offset),
+				toMatchSummaries(page, offset, memberId),
 				hasNext && !page.isEmpty() ? encodeCursor(page.getLast()) : null,
 				hasNext,
 				hasPrev && !page.isEmpty() ? encodeCursor(page.getFirst()) : null,
@@ -377,7 +388,8 @@ public class MobileScheduleService {
 			String seasonSplit,
 			int pageSize,
 			String before,
-			ZoneOffset offset) {
+			ZoneOffset offset,
+			Long memberId) {
 		MatchCursor cursor = decodeCursor(before);
 		List<LeagueMatch> fetched = fetchDesc(leagueParam, teamFilter, seasonYear, seasonSplit,
 				cursor.matchDate(), cursor.matchId(), pageSize + 1);
@@ -388,7 +400,7 @@ public class MobileScheduleService {
 		return new MobileMatchPageResponse(
 				normalizedLeague,
 				teamId,
-				toMatchSummaries(page, offset),
+				toMatchSummaries(page, offset, memberId),
 				page.isEmpty() ? null : encodeCursor(page.getLast()),
 				!page.isEmpty(),
 				hasPrev ? encodeCursor(page.getFirst()) : null,
@@ -431,11 +443,109 @@ public class MobileScheduleService {
 	}
 
 	private List<MobileScheduleListResponse.MobileMatchSummary> toMatchSummaries(
-			List<LeagueMatch> page, ZoneOffset offset) {
+			List<LeagueMatch> page, ZoneOffset offset, Long memberId) {
+		if (page.isEmpty()) {
+			return List.of();
+		}
+		List<String> matchIds = page.stream().map(LeagueMatch::getId).toList();
+		Set<String> subscribedIds = memberId == null
+				? null
+				: matchSubscriptionRepository.findSubscribedMatchIds(memberId, matchIds);
+		return toMatchSummaries(page, offset, subscribedIds);
+	}
+
+	/** 경기 수와 무관하게 세트·라이브 조회는 한 번씩이다. {@code subscribedIds} 가 null 이면 비로그인. */
+	private List<MobileScheduleListResponse.MobileMatchSummary> toMatchSummaries(
+			List<LeagueMatch> page, ZoneOffset offset, Set<String> subscribedIds) {
 		Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId = loadGames(page);
+		Map<String, MobileScheduleListResponse.MobileLiveSet> liveSets = loadLiveSets(page, gamesByMatchId);
 		return page.stream()
-				.map(match -> toMatchSummary(match, gamesByMatchId, offset))
+				.map(match -> toMatchSummary(match, gamesByMatchId, offset, liveSets.get(match.getId()),
+						subscribedIds == null ? null : subscribedIds.contains(match.getId())))
 				.toList();
+	}
+
+	/**
+	 * 회원이 경기 단위로 알림을 신청했고 아직 끝나지 않은 경기(이른 순).
+	 *
+	 * <p>구독 행은 경기가 끝나도 지워지지 않는다. 끝난 경기는 더 받을 알림이 없으므로 뺀다.
+	 * 팀 구독은 별도 설정이고 여기서 해제할 수도 없으므로 넣지 않는다.</p>
+	 */
+	public List<MobileScheduleListResponse.MobileMatchSummary> getSubscribedMatches(Long memberId, ZoneOffset offset) {
+		List<LeagueMatch> matches = leagueMatchRepository.findOpenSubscribedMatches(
+				memberId, LocalDateTime.now(ZoneOffset.UTC).minus(SUBSCRIBED_MATCH_GRACE));
+		Set<String> ids = matches.stream().map(LeagueMatch::getId).collect(Collectors.toSet());
+		return toMatchSummaries(matches, offset, ids);
+	}
+
+	/**
+	 * 진행 중인 경기의 현재 세트. 라이브 프레임 신선도로 판정하는 건 {@link #getMatchGames} 와 같다.
+	 *
+	 * <p>끝난 세트도 신선도 창(3분) 동안은 프레임이 신선하다. 세트 번호가 이미 끝난 세트 수(스코어 합)
+	 * 이하면 끝난 세트이므로 제외한다 — 세트 사이 휴식에는 값이 없다.</p>
+	 */
+	private Map<String, MobileScheduleListResponse.MobileLiveSet> loadLiveSets(
+			List<LeagueMatch> matches,
+			Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId) {
+		Map<String, LeagueMatch> inProgress = matches.stream()
+				.filter(match -> "inProgress".equalsIgnoreCase(match.getState()))
+				.collect(Collectors.toMap(LeagueMatch::getId, Function.identity(), (first, ignored) -> first));
+		if (inProgress.isEmpty()) {
+			return Map.of();
+		}
+		LocalDateTime freshSince = LocalDateTime.now(ZoneOffset.UTC).minus(LIVE_FRAME_FRESHNESS);
+		Map<String, Integer> lastOrders = new HashMap<>();
+		Map<String, MobileScheduleListResponse.MobileLiveSet> liveSets = new HashMap<>();
+		// 세트 시작 순으로 온다. 조건에 맞는 마지막 세트가 현재 세트다.
+		for (LiveGameMinuteSnapshotRepository.GameFrameRange range :
+				minuteSnapshotRepository.findFrameRangesByMatchIdIn(inProgress.keySet())) {
+			String matchId = range.getMatchId();
+			int setNumber = setNumberOf(range.getGameId(), gamesByMatchId.getOrDefault(matchId, List.of()),
+					lastOrders, matchId);
+			LeagueMatch match = inProgress.get(matchId);
+			if (setNumber <= endedSetCount(match)
+					|| !range.getLastFrameUtc().isAfter(freshSince)
+					|| liveStateStore.isFinished(range.getGameId())) {
+				continue;
+			}
+			liveSets.put(matchId, new MobileScheduleListResponse.MobileLiveSet(
+					setNumber,
+					range.getGameId(),
+					(int) java.time.Duration.between(range.getFirstFrameUtc(), range.getLastFrameUtc()).toSeconds()));
+		}
+		return liveSets;
+	}
+
+	/** 공식 매핑의 세트 번호. 매핑이 아직 없으면 {@link #getMatchGames} 처럼 매핑된 마지막 세트 뒤로 시작 순서대로 매긴다. */
+	private int setNumberOf(
+			String gameId,
+			List<MobileScheduleListResponse.MobileGameSummary> mappedGames,
+			Map<String, Integer> lastOrders,
+			String matchId) {
+		int maxOrder = 0;
+		for (MobileScheduleListResponse.MobileGameSummary game : mappedGames) {
+			int order = game.gameOrder() == null ? 0 : game.gameOrder();
+			if (gameId.equals(game.gameId())) {
+				return order;
+			}
+			maxOrder = Math.max(maxOrder, order);
+		}
+		return lastOrders.merge(matchId, maxOrder + 1, (last, ignored) -> last + 1);
+	}
+
+	private int endedSetCount(LeagueMatch match) {
+		return (match.getBlueScore() == null ? 0 : match.getBlueScore())
+				+ (match.getRedScore() == null ? 0 : match.getRedScore());
+	}
+
+	/** 끝난 세트 수만큼의 승리 팀 코드. 모르는 세트는 null 로 자리를 지킨다. */
+	private List<String> setWinnerTeamCodes(LeagueMatch match) {
+		List<String> winners = new ArrayList<>();
+		for (int order = 1; order <= endedSetCount(match); order++) {
+			String winner = recordedSetWinnerTeamCode(match, order);
+			winners.add(winner != null ? winner : sweepWinnerTeamCode(match));
+		}
+		return winners;
 	}
 
 	/**
@@ -443,13 +553,14 @@ public class MobileScheduleService {
 	 * 리스트 응답과 동일한 형태(MobileMatchSummary)로 경기 정보를 채울 때 쓴다.
 	 */
 	public MobileScheduleListResponse.MobileMatchSummary getMatch(String matchId) {
-		return getMatch(matchId, DEFAULT_OFFSET);
+		return getMatch(matchId, DEFAULT_OFFSET, null);
 	}
 
-	public MobileScheduleListResponse.MobileMatchSummary getMatch(String matchId, ZoneOffset offset) {
+	public MobileScheduleListResponse.MobileMatchSummary getMatch(
+			String matchId, ZoneOffset offset, Long memberId) {
 		LeagueMatch match = leagueMatchRepository.findById(matchId)
 				.orElseThrow(() -> new CustomException(ErrorCode.DATA_NOT_FOUND));
-		return toMatchSummary(match, loadGames(List.of(match)), offset);
+		return toMatchSummaries(List.of(match), offset, memberId).getFirst();
 	}
 
 	public MobileMatchGamesResponse getMatchGames(String matchId) {
@@ -669,7 +780,9 @@ public class MobileScheduleService {
 	private MobileScheduleListResponse.MobileMatchSummary toMatchSummary(
 			LeagueMatch match,
 			Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId,
-			ZoneOffset offset) {
+			ZoneOffset offset,
+			MobileScheduleListResponse.MobileLiveSet liveSet,
+			Boolean subscribed) {
 		return new MobileScheduleListResponse.MobileMatchSummary(
 				match.getId(),
 				match.getMatchDate() != null
@@ -693,7 +806,10 @@ public class MobileScheduleService {
 				liveStreamUrl(match),
 				streamLinks(match),
 				match.getBestOf(),
-				gamesByMatchId.getOrDefault(match.getId(), List.of()));
+				gamesByMatchId.getOrDefault(match.getId(), List.of()),
+				setWinnerTeamCodes(match),
+				liveSet,
+				subscribed);
 	}
 
 	private Map<String, List<MobileScheduleListResponse.MobileGameSummary>> loadGames(List<LeagueMatch> matches) {

@@ -31,7 +31,25 @@ public record MobileScheduleListResponse(
 					+ "업스트림에 값이 없으면 null", example = "3", nullable = true)
 			Integer bestOf,
 			@Schema(description = "매치에 속한 세트(게임) 목록. 아직 세트가 생성되지 않은 매치는 빈 배열")
-			List<MobileGameSummary> games) {
+			List<MobileGameSummary> games,
+			@Schema(description = "끝난 세트의 승리 팀 코드. index 0 이 1세트이고 길이는 끝난 세트 수다. "
+					+ "순서를 확정하지 못한 세트는 null 원소로 둔다. 끝난 세트가 없으면 빈 배열", example = "[\"GEN\", \"HLE\", \"GEN\"]")
+			List<String> setWinnerTeamCodes,
+			@Schema(description = "지금 진행 중인 세트. 경기 전·세트 사이·종료 후이거나 라이브 데이터가 없으면 null", nullable = true)
+			MobileLiveSet liveSet,
+			@Schema(description = "로그인 회원이 이 경기를 경기 단위로 알림 신청했는지. 팀 구독은 반영하지 않는다. "
+					+ "비로그인이면 null", nullable = true)
+			Boolean subscribed) {
+	}
+
+	public record MobileLiveSet(
+			@Schema(description = "세트 번호(1부터 시작)", example = "3")
+			int setNumber,
+			@Schema(description = "라이브 API 에서 사용하는 esports gameId", example = "113990000000000001")
+			String gameId,
+			@Schema(description = "세트 경과 시간(초). 첫 수집 프레임부터 마지막 수집 프레임까지의 시간이라 "
+					+ "인게임 시계의 근사값이다(일시 정지 시간도 포함된다)", example = "2008")
+			int elapsedSeconds) {
 	}
 
 	public record MobileStreamLink(

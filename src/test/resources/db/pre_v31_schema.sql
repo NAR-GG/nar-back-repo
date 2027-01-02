@@ -59,7 +59,22 @@ CREATE TABLE league_match (
     blue_team_image_url VARCHAR(255),
     red_team_code VARCHAR(255),
     red_team_name VARCHAR(255),
-    red_team_image_url VARCHAR(255)
+    red_team_image_url VARCHAR(255),
+    -- V6·V24(베이스라인 이전) 나머지 칸. LeagueMatch 엔티티 전체를 읽는 쿼리가 참조한다.
+    has_vod BOOLEAN DEFAULT FALSE,
+    match_details_json TEXT,
+    last_updated DATETIME DEFAULT CURRENT_TIMESTAMP,
+    blue_external_team_id VARCHAR(128),
+    red_external_team_id VARCHAR(128)
+);
+
+-- V25(베이스라인 이전). 경기 목록의 세트 매핑 조회가 조인한다.
+CREATE TABLE game_external_identity (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    game_id BIGINT NOT NULL,
+    source VARCHAR(30) NOT NULL,
+    external_game_id VARCHAR(128) NOT NULL,
+    CONSTRAINT uk_game_external_identity_source_external_game UNIQUE (source, external_game_id)
 );
 
 CREATE INDEX idx_league_match_name_date ON league_match (league_name, match_date DESC);

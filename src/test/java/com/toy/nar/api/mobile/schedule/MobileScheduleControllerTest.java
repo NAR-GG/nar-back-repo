@@ -100,7 +100,7 @@ class MobileScheduleControllerTest {
 
 	@Test
 	void getDailySchedulesReturnsMobileListShape() throws Exception {
-		when(mobileScheduleService.getDailySchedules(LocalDate.of(2026, 4, 1), List.of("LCK"), null, MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getDailySchedules(LocalDate.of(2026, 4, 1), List.of("LCK"), null, MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(new MobileScheduleListResponse(
 						"2026-04-01",
 						"LCK",
@@ -117,7 +117,8 @@ class MobileScheduleControllerTest {
 								null,
 								List.of(),
 								3,
-								List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", 100L, null, null, null))))));
+								List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", 100L, null, null, null)),
+								List.of(), null, null))));
 
 		mockMvc.perform(get("/api/mobile/schedules")
 						.param("date", "2026-04-01")
@@ -140,7 +141,7 @@ class MobileScheduleControllerTest {
 						.param("utcOffset", "-420"))
 				.andExpect(status().isOk());
 		verify(mobileScheduleService).getDailySchedules(
-				LocalDate.of(2026, 10, 25), List.of("LCK"), null, ZoneOffset.ofHours(-7));
+				LocalDate.of(2026, 10, 25), List.of("LCK"), null, ZoneOffset.ofHours(-7), null);
 
 		mockMvc.perform(get("/api/mobile/schedules/calendar")
 						.param("month", "2026-11")

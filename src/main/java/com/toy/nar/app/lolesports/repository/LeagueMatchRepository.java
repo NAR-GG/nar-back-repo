@@ -310,6 +310,22 @@ public interface LeagueMatchRepository extends JpaRepository<LeagueMatch, String
 			@Param("end") LocalDateTime end,
 			Pageable pageable);
 
+	/**
+	 * 회원이 경기 단위로 구독한 경기 중 아직 끝나지 않은 것(이른 순, 일정 미정은 맨 뒤).
+	 * {@code startedAfter} 이전에 시작한 경기는 상태가 미완료로 남아 있어도 뺀다.
+	 */
+	@Query(value = """
+			SELECT lm.*
+			FROM member_match_subscription mms
+			JOIN league_match lm ON lm.id = mms.match_id
+			WHERE mms.member_id = :memberId
+			  AND (lm.state IS NULL OR lm.state <> 'completed')
+			  AND (lm.match_date IS NULL OR lm.match_date >= :startedAfter)
+			ORDER BY lm.match_date IS NULL, lm.match_date, lm.id
+			""", nativeQuery = true)
+	List<LeagueMatch> findOpenSubscribedMatches(
+			@Param("memberId") Long memberId, @Param("startedAfter") LocalDateTime startedAfter);
+
 	/** 순위 집계용 — 리그의 특정 시즌·스플릿 경기 전체(완료·미완료 모두). */
 	@Query("SELECT m FROM LeagueMatch m "
 			+ "WHERE m.leagueName = :leagueName AND m.seasonYear = :seasonYear "
