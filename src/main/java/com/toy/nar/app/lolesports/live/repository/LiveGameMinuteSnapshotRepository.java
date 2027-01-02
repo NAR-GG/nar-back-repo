@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,6 +57,27 @@ public interface LiveGameMinuteSnapshotRepository extends JpaRepository<LiveGame
 			HAVING MAX(s.frameTimestampUtc) > :since
 			""")
 	List<String> findFreshGameIdsByMatchId(String matchId, LocalDateTime since);
+
+	interface GameFrameRange {
+		String getMatchId();
+
+		String getGameId();
+
+		LocalDateTime getFirstFrameUtc();
+
+		LocalDateTime getLastFrameUtc();
+	}
+
+	/** 매치들의 세트별 첫·마지막 수집 프레임 시각(시작 시각 순). idx_live_minute_snapshot_match_game_frame 만 읽는다. */
+	@Query("""
+			SELECT s.matchId AS matchId, s.gameId AS gameId,
+			       MIN(s.frameTimestampUtc) AS firstFrameUtc, MAX(s.frameTimestampUtc) AS lastFrameUtc
+			FROM LiveGameMinuteSnapshot s
+			WHERE s.matchId IN :matchIds
+			GROUP BY s.matchId, s.gameId
+			ORDER BY MIN(s.frameTimestampUtc)
+			""")
+	List<GameFrameRange> findFrameRangesByMatchIdIn(Collection<String> matchIds);
 
 	/**
 	 * {@code since} 이후로 프레임이 들어온 매치 ID들 = 지금 세트가 돌고 있는 매치.
