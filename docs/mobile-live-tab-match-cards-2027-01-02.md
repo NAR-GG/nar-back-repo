@@ -26,7 +26,7 @@
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `setWinnerTeamCodes` | (string \| null)[] | 끝난 세트의 승리 팀 코드. 첫 원소가 1세트이고 길이는 끝난 세트 수다. 승자를 모르는 세트는 `null`. 끝난 세트가 없으면 `[]` |
-| `liveSet` | object \| null | 지금 진행 중인 세트. 경기 전·세트 사이·종료 후에는 `null` |
+| `liveSet` | object \| null | 지금 진행 중인 세트. 경기 전·종료 후에는 `null`. 세트 사이에는 끝난 세트의 **스코어가 반영된 뒤에** `null` 이 된다(아래 "경과 시간 주의점") |
 | `liveSet.setNumber` | int | 세트 번호(1부터) |
 | `liveSet.gameId` | string | `/api/mobile/live/games/{gameId}/*` 에 쓰는 id |
 | `liveSet.elapsedSeconds` | int | 세트 경과 시간(초), 근사값 |
@@ -105,17 +105,25 @@
 |---|---|
 | `setWinnerTeamCodes[n-1]` 이 `blueTeam.teamCode` / `redTeam.teamCode` | 블루 승 / 레드 승 |
 | `n <= setWinnerTeamCodes.length` 이고 값이 `null` | 끝났지만 승자 미상(중립 색) |
+| `n < liveSet.setNumber` 인데 `setWinnerTeamCodes[n-1]` 이 없음 | 끝났지만 승자 미상(중립 색). 스코어 반영이 늦은 경우다. 예정으로 그리지 않는다 |
 | `n == liveSet.setNumber` | 진행 중 |
 | `matchStatus == "completed"` | 경기 없음 |
 | 그 외 | 예정 |
 
 블루·레드는 대진표의 좌우 팀 기준이다. 세트마다 바뀌는 실제 진영이 아니다.
 
+`setWinnerTeamCodes` 와 경기 상세의 `GET /api/mobile/matches/{matchId}/games` 는 같은 세트에 다른 값을 줄 수 있다.
+`/games` 는 나중에 적재되는 경기 기록까지 보고 승자를 정하지만, 경기 항목은 스코어가 바뀔 때 적어 둔 값만 본다.
+그래서 그 값이 없거나 미상인 세트는 카드에서 `null` 이어도 `/games` 의 `winnerTeamCode` 에는 승자가 나올 수 있다.
+
 ## 경과 시간 주의점
 
 - 서버가 처음 받은 프레임부터 마지막으로 받은 프레임까지의 시간이라 인게임 시계와 정확히 같지 않다. 일시 정지한 시간도 포함된다.
   수집이 세트 도중에 시작됐으면 실제보다 짧다.
 - 응답을 받은 시점부터 앱이 1초씩 더해 그리고, 다시 조회할 때 서버 값으로 맞춘다.
+- **세트가 끝나도 `liveSet` 이 바로 사라지지 않는다.** 끝난 세트인지는 스코어로 판단하므로, 스코어가 반영되기 전에는
+  마지막 프레임 이후 최대 3분쯤 끝난 세트가 그대로 내려온다. 이때 앱이 1초씩 더하면 끝난 세트의 시계가 계속 간다.
+  다시 조회한 `elapsedSeconds` 가 그대로면 세트가 끝났거나 멈춘 것이므로 더하기를 멈추고 서버 값을 그대로 보여 준다.
 - 프레임이 3분 넘게 끊기면(긴 일시 정지 등) `liveSet` 이 `null` 이 된다. 이때는 세트·시간 없이 `LIVE` 만 표시한다.
 
 ## 오류
