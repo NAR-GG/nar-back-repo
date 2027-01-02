@@ -13,6 +13,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -76,8 +77,9 @@ public class MobileScheduleController {
 			@Parameter(description = "팀 ID. 복수 지정 가능: teamId=1&teamId=5", example = "1")
 			@RequestParam(required = false) List<Long> teamId,
 			@Parameter(description = "UTC 기준 오프셋(분, 동쪽 +). 날짜·시각을 이 기준으로 해석·표시. 생략하면 540(KST). 범위 -720~840", example = "540")
-			@RequestParam(required = false) Integer utcOffset) {
+			@RequestParam(required = false) Integer utcOffset,
+			@AuthenticationPrincipal Long memberId) {
 		return ResponseEntity.ok(mobileScheduleService.getDailySchedules(
-				date, league, teamId, MobileScheduleService.resolveOffset(utcOffset)));
+				date, league, teamId, MobileScheduleService.resolveOffset(utcOffset), memberId));
 	}
 }

@@ -54,7 +54,8 @@ class MobileScheduleServiceTest {
 		liveStateStore = mock(LiveStateStore.class);
 		minuteSnapshotRepository = mock(LiveGameMinuteSnapshotRepository.class);
 		service = new MobileScheduleService(leagueMatchRepository, leagueMatchGameRepository,
-				teamRepository, liveStateStore, minuteSnapshotRepository);
+				teamRepository, liveStateStore, minuteSnapshotRepository,
+				mock(com.toy.nar.domain.member.repository.MemberMatchSubscriptionRepository.class));
 	}
 
 	@Test
@@ -118,7 +119,7 @@ class MobileScheduleServiceTest {
 						"match-1", "LCK", LocalDateTime.of(2026, 10, 25, 19, 0), "T1", "GEN", "unstarted")));
 
 		MobileScheduleListResponse response = service.getDailySchedules(
-				LocalDate.of(2026, 10, 25), List.of("LCK"), null, MobileScheduleService.resolveOffset(-420));
+				LocalDate.of(2026, 10, 25), List.of("LCK"), null, MobileScheduleService.resolveOffset(-420), null);
 
 		assertThat(response.date()).isEqualTo("2026-10-25");
 		assertThat(response.matches()).singleElement()
@@ -156,7 +157,7 @@ class MobileScheduleServiceTest {
 						"match-1", "LCK", LocalDateTime.of(2026, 10, 25, 19, 0), "T1", "GEN", "unstarted")));
 
 		MobileMatchPageResponse response = service.getMatchPage(
-				"LCK", null, null, null, null, null, LocalDate.of(2026, 10, 25), null, null, PDT);
+				"LCK", null, null, null, null, null, LocalDate.of(2026, 10, 25), null, null, PDT, null);
 
 		assertThat(response.matches()).singleElement()
 				.satisfies(match -> {
@@ -175,7 +176,7 @@ class MobileScheduleServiceTest {
 		assertThat(kst.date()).isEqualTo("2026-10-26");
 		assertThat(kst.scheduledTime()).isEqualTo("04:00");
 
-		MobileScheduleListResponse.MobileMatchSummary pdt = service.getMatch("match-1", PDT);
+		MobileScheduleListResponse.MobileMatchSummary pdt = service.getMatch("match-1", PDT, null);
 		assertThat(pdt.date()).isEqualTo("2026-10-25");
 		assertThat(pdt.scheduledTime()).isEqualTo("12:00");
 	}

@@ -43,7 +43,7 @@ class MobileMatchControllerTest {
 
 	@Test
 	void getMatchReturnsSingleMatchSummary() throws Exception {
-		when(mobileScheduleService.getMatch("match-1", MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getMatch("match-1", MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(new MobileScheduleListResponse.MobileMatchSummary(
 						"match-1",
 						"2026-07-06",
@@ -57,7 +57,8 @@ class MobileMatchControllerTest {
 						List.of(new MobileScheduleListResponse.MobileStreamLink(
 								"chzzk", "치지직", "LCK 공식 채널 · 한국어", "https://chzzk.naver.com/abc")),
 						3,
-						List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", null, "LIVE", null, null))));
+						List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", null, "LIVE", null, null)),
+						List.of("T1"), new MobileScheduleListResponse.MobileLiveSet(2, "game-2", 61), null));
 
 		mockMvc.perform(get("/api/mobile/matches/match-1"))
 				.andExpect(status().isOk())
@@ -70,7 +71,7 @@ class MobileMatchControllerTest {
 
 	@Test
 	void getMatchesReturnsCursorPageShape() throws Exception {
-		when(mobileScheduleService.getMatchPage("LCK", null, null, null, null, 20, null, null, null, MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getMatchPage("LCK", null, null, null, null, 20, null, null, null, MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(MobileMatchPageResponse.forward(
 						"LCK",
 						null,
@@ -86,7 +87,8 @@ class MobileMatchControllerTest {
 								null,
 								List.of(),
 								3,
-								List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", 100L, "ENDED", null, "GEN")))),
+								List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", 100L, "ENDED", null, "GEN")),
+								List.of(), null, null)),
 						"cursor-token"));
 
 		mockMvc.perform(get("/api/mobile/matches").param("league", "LCK"))
@@ -103,20 +105,20 @@ class MobileMatchControllerTest {
 
 	@Test
 	void getMatchesBindsFromAsLocalDate() throws Exception {
-		when(mobileScheduleService.getMatchPage("ALL", null, null, null, null, 20, LocalDate.of(2026, 8, 9), null, null, MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getMatchPage("ALL", null, null, null, null, 20, LocalDate.of(2026, 8, 9), null, null, MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(MobileMatchPageResponse.forward("ALL", null, List.of(), null));
 
 		mockMvc.perform(get("/api/mobile/matches").param("league", "ALL").param("from", "2026-08-09"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.league").value("ALL"));
 
-		verify(mobileScheduleService).getMatchPage("ALL", null, null, null, null, 20, LocalDate.of(2026, 8, 9), null, null, MobileScheduleService.DEFAULT_OFFSET);
+		verify(mobileScheduleService).getMatchPage("ALL", null, null, null, null, 20, LocalDate.of(2026, 8, 9), null, null, MobileScheduleService.DEFAULT_OFFSET, null);
 	}
 
 	@Test
 	void getMatchesBindsAroundAsLocalDateAndExposesPrevFields() throws Exception {
 		when(mobileScheduleService.getMatchPage(
-				"ALL", null, null, null, null, 50, null, LocalDate.of(2026, 8, 14), null, MobileScheduleService.DEFAULT_OFFSET))
+				"ALL", null, null, null, null, 50, null, LocalDate.of(2026, 8, 14), null, MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(new MobileMatchPageResponse(
 						"ALL", null, List.of(), "next-token", true, "prev-token", true));
 
@@ -131,24 +133,24 @@ class MobileMatchControllerTest {
 				.andExpect(jsonPath("$.hasNext").value(true));
 
 		verify(mobileScheduleService).getMatchPage(
-				"ALL", null, null, null, null, 50, null, LocalDate.of(2026, 8, 14), null, MobileScheduleService.DEFAULT_OFFSET);
+				"ALL", null, null, null, null, 50, null, LocalDate.of(2026, 8, 14), null, MobileScheduleService.DEFAULT_OFFSET, null);
 	}
 
 	@Test
 	void getMatchesBindsBeforeCursor() throws Exception {
-		when(mobileScheduleService.getMatchPage("ALL", null, null, null, null, 20, null, null, "prev-token", MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getMatchPage("ALL", null, null, null, null, 20, null, null, "prev-token", MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(new MobileMatchPageResponse("ALL", null, List.of(), null, false, null, false));
 
 		mockMvc.perform(get("/api/mobile/matches").param("league", "ALL").param("before", "prev-token"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.hasPrev").value(false));
 
-		verify(mobileScheduleService).getMatchPage("ALL", null, null, null, null, 20, null, null, "prev-token", MobileScheduleService.DEFAULT_OFFSET);
+		verify(mobileScheduleService).getMatchPage("ALL", null, null, null, null, 20, null, null, "prev-token", MobileScheduleService.DEFAULT_OFFSET, null);
 	}
 
 	@Test
 	void getMatchesKeepsPrevFieldsFalseOnLegacyCall() throws Exception {
-		when(mobileScheduleService.getMatchPage("LCK", null, null, null, null, 20, null, null, null, MobileScheduleService.DEFAULT_OFFSET))
+		when(mobileScheduleService.getMatchPage("LCK", null, null, null, null, 20, null, null, null, MobileScheduleService.DEFAULT_OFFSET, null))
 				.thenReturn(MobileMatchPageResponse.forward("LCK", null, List.of(), null));
 
 		mockMvc.perform(get("/api/mobile/matches").param("league", "LCK"))
@@ -180,7 +182,7 @@ class MobileMatchControllerTest {
 	@Test
 	void getMatchesPassesUtcOffset() throws Exception {
 		when(mobileScheduleService.getMatchPage(
-				"ALL", null, null, null, null, 20, LocalDate.of(2026, 10, 25), null, null, ZoneOffset.ofHours(-7)))
+				"ALL", null, null, null, null, 20, LocalDate.of(2026, 10, 25), null, null, ZoneOffset.ofHours(-7), null))
 				.thenReturn(MobileMatchPageResponse.forward("ALL", null, List.of(), null));
 
 		mockMvc.perform(get("/api/mobile/matches")
@@ -194,7 +196,7 @@ class MobileMatchControllerTest {
 	void getMatchPassesUtcOffset() throws Exception {
 		mockMvc.perform(get("/api/mobile/matches/match-1").param("utcOffset", "-420"))
 				.andExpect(status().isOk());
-		verify(mobileScheduleService).getMatch("match-1", ZoneOffset.ofHours(-7));
+		verify(mobileScheduleService).getMatch("match-1", ZoneOffset.ofHours(-7), null);
 	}
 
 	@Test
