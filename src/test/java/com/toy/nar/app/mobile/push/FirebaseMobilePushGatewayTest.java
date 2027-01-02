@@ -299,7 +299,8 @@ class FirebaseMobilePushGatewayTest {
 		MemberDeviceRepository devices = mock(MemberDeviceRepository.class);
 		when(devices.findTokenLanguages(any(), any())).thenReturn(List.of(
 				new DeviceTokenLanguage("en", "en"), new DeviceTokenLanguage("vi", "vi")));
-		QuietAwarePushSender sender = new QuietAwarePushSender(gateway, mock(QuietHoursResolver.class), devices);
+		QuietAwarePushSender sender = new QuietAwarePushSender(gateway, mock(QuietHoursResolver.class), devices,
+				mock(com.toy.nar.domain.member.repository.MemberRepository.class));
 		MobilePushMessage message = MobilePushMessage.localized(AppLanguage::code, AppLanguage::code, Map.of());
 		Map<Long, List<String>> tokens = Map.of(1L, List.of("ko", "en", "vi"));
 

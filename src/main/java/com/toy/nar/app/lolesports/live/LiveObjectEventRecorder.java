@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.toy.nar.app.data.source.NotificationService;
 import com.toy.nar.app.lolesports.live.entity.LiveGameObjectEvent;
 import com.toy.nar.app.lolesports.live.repository.LiveGameObjectEventRepository;
+import com.toy.nar.app.mobile.push.MobilePushMessage;
 import com.toy.nar.common.i18n.AppLanguage;
 import com.toy.nar.common.i18n.LocalizedText;
 import lombok.RequiredArgsConstructor;
@@ -387,8 +388,14 @@ public class LiveObjectEventRecorder {
 					language -> objectEventTitle(activeGame, teamSide, eventType, eventSubType, valueAfter, language),
 					language -> objectEventBody(
 							activeGame, teamSide, eventType, valueAfter, opponentCurrentValue, language));
+			MobilePushMessage spoilerFree = MobilePushMessage.localized(
+					language -> EVENT_TOWER.equals(eventType)
+							? towerTitleWithoutCount(activeGame, teamSide, language)
+							: objectEventTitle(activeGame, teamSide, eventType, eventSubType, valueAfter, language),
+					language -> bodyWithoutCounts(activeGame, teamSide, language),
+					Map.of());
 			long eventId = event.getId();
-			notifications.add(() -> fireLiveEventPush(activeGame, teamSide, eventType, text, eventId));
+			notifications.add(() -> fireLiveEventPush(activeGame, teamSide, eventType, text, spoilerFree, eventId));
 		}
 	}
 
@@ -460,8 +467,15 @@ public class LiveObjectEventRecorder {
 							activeGame, killerSide, firstBlood, killerName, victimName, teamKillsAfter, language),
 					language -> killEventBody(activeGame, killerSide, firstBlood, killerName, victimName,
 							teamKillsAfter, opponentKillsCurrent, language));
+			MobilePushMessage spoilerFree = MobilePushMessage.localized(
+					language -> killerName == null
+							? killTitleWithoutCount(activeGame, killerSide, language)
+							: killEventTitle(activeGame, killerSide, firstBlood, killerName, victimName,
+									teamKillsAfter, language),
+					language -> bodyWithoutCounts(activeGame, killerSide, language),
+					Map.of());
 			long eventId = event.getId();
-			notifications.add(() -> fireLiveEventPush(activeGame, killerSide, EVENT_KILL, text, eventId));
+			notifications.add(() -> fireLiveEventPush(activeGame, killerSide, EVENT_KILL, text, spoilerFree, eventId));
 		}
 	}
 
@@ -585,7 +599,7 @@ public class LiveObjectEventRecorder {
 
 	/** [FCM #21] LIVE_EVENT 푸시 호출. 진영별 esportsTeamId(window 기준)로 이벤트를 일으킨 팀 구독자에게 발송. */
 	private void fireLiveEventPush(ActiveLiveGame activeGame, String teamSide, String eventType,
-			PushText text, long eventOrder) {
+			PushText text, MobilePushMessage spoilerFree, long eventOrder) {
 		try {
 			SideTeamIds sideIds = sideTeamIdsByGame.get(activeGame.gameId());
 			if (sideIds == null) {
@@ -603,7 +617,8 @@ public class LiveObjectEventRecorder {
 					eventType,
 					text.title(),
 					text.body(),
-					text.translations());
+					text.translations(),
+					spoilerFree);
 		} catch (Exception e) {
 			log.warn("[live-notify] live-event FCM failed gameId={} matchId={}: {}",
 					activeGame.gameId(), activeGame.matchId(), e.getMessage());
@@ -787,6 +802,30 @@ public class LiveObjectEventRecorder {
 			case EN -> "Kills " + counts;
 			case VI -> "Mạng hạ gục: " + counts;
 		} + setSuffix(activeGame, language);
+	}
+
+	/* 스포일러 방지를 켠 회원용. 누적 킬·오브젝트 수도 그 세트의 스코어라 뺀다. 베트남어는 초안 — 원어민 검수가 필요하다. */
+
+	private String towerTitleWithoutCount(ActiveLiveGame activeGame, String teamSide, AppLanguage language) {
+		return teamNameOf(activeGame, teamSide) + switch (language) {
+			case KO -> " 포탑 파괴";
+			case EN -> " took a tower";
+			case VI -> " đã phá hủy một trụ";
+		};
+	}
+
+	private String killTitleWithoutCount(ActiveLiveGame activeGame, String killerSide, AppLanguage language) {
+		return teamNameOf(activeGame, killerSide) + switch (language) {
+			case KO -> " 킬 획득";
+			case EN -> " got a kill";
+			case VI -> " đã hạ gục đối thủ";
+		};
+	}
+
+	/** 예: "T1 vs GEN · 3세트". */
+	private String bodyWithoutCounts(ActiveLiveGame activeGame, String teamSide, AppLanguage language) {
+		return teamNameOf(activeGame, teamSide) + " vs " + opponentNameOf(activeGame, teamSide)
+				+ setSuffix(activeGame, language);
 	}
 
 	/** 1st, 2nd, 3rd, 4th … 11th·12th·13th 포함. */
