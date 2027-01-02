@@ -11,7 +11,10 @@ import com.toy.nar.domain.prediction.repository.MatchPredictionRepository.PickCo
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -41,6 +44,7 @@ public class MatchPredictionService {
 
 	private final MatchPredictionRepository predictionRepository;
 	private final LeagueMatchRepository matchRepository;
+	private final TransactionTemplate transactionTemplate;
 
 	/** 여러 경기의 승부예측. 경기 수와 무관하게 쿼리는 한 번이다. {@code memberId} 가 null 이면 비로그인. */
 	public Map<String, MatchPredictionResponse> findByMatches(Collection<LeagueMatch> matches, Long memberId) {
@@ -57,11 +61,37 @@ public class MatchPredictionService {
 	/**
 	 * 투표하거나 선택을 바꾼다. 같은 요청을 여러 번 보내도 결과가 같다.
 	 *
-	 * <p>트랜잭션으로 감싸지 않는다 — 데드락 재시도는 실패한 트랜잭션이 닫힌 뒤라야 한다
+	 * <p>이 메서드를 트랜잭션으로 감싸지 않는다. 데드락 재시도는 실패한 트랜잭션이 닫힌 뒤라야 한다
 	 * ({@code MobilePlayerSubscriptionService#subscribe} 와 같은 이유).</p>
 	 */
 	public MatchPredictionResponse vote(Long memberId, String matchId, String teamCode) {
-		LeagueMatch match = matchRepository.findById(matchId)
+		if (memberId == null) {
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+		}
+		LeagueMatch match;
+		try {
+			match = saveWithDeadlockRetry(memberId, matchId, teamCode);
+		} catch (DataIntegrityViolationException e) {
+			// 탈퇴한 회원의 토큰은 만료(최대 30분)까지 유효하다. 회원 FK 가 막는다.
+			if (String.valueOf(e.getMostSpecificCause().getMessage()).contains(MatchPredictionRepository.MEMBER_FK)) {
+				throw new CustomException(ErrorCode.DATA_NOT_FOUND);
+			}
+			throw e;
+		}
+		return findByMatches(List.of(match), memberId).get(matchId);
+	}
+
+	private LeagueMatch saveWithDeadlockRetry(Long memberId, String matchId, String teamCode) {
+		try {
+			return transactionTemplate.execute(status -> save(memberId, matchId, teamCode));
+		} catch (CannotAcquireLockException e) {
+			return transactionTemplate.execute(status -> save(memberId, matchId, teamCode));
+		}
+	}
+
+	/** 경기 행을 공유 락으로 읽어, 마감 확인과 저장 사이에 경기가 시작되지 못하게 한다. */
+	private LeagueMatch save(Long memberId, String matchId, String teamCode) {
+		LeagueMatch match = matchRepository.findByIdForShare(matchId)
 				.orElseThrow(() -> new CustomException(ErrorCode.DATA_NOT_FOUND));
 		switch (statusOf(match, LocalDateTime.now(ZoneOffset.UTC))) {
 			case CLOSED -> throw new CustomException(ErrorCode.MATCH_PREDICTION_CLOSED);
@@ -73,23 +103,10 @@ public class MatchPredictionService {
 		if (!blue && !match.getRedTeamCode().equalsIgnoreCase(teamCode)) {
 			throw new CustomException(ErrorCode.MATCH_PREDICTION_TEAM_MISMATCH);
 		}
-		String picked = blue ? match.getBlueTeamCode() : match.getRedTeamCode();
-		String opponent = blue ? match.getRedTeamCode() : match.getBlueTeamCode();
-		try {
-			upsertWithDeadlockRetry(matchId, memberId, picked, opponent);
-		} catch (DataIntegrityViolationException e) {
-			// 탈퇴한 회원의 토큰은 만료(최대 30분)까지 유효하다. 회원 FK 가 막는다.
-			throw new CustomException(ErrorCode.DATA_NOT_FOUND);
-		}
-		return findByMatches(List.of(match), memberId).get(matchId);
-	}
-
-	private void upsertWithDeadlockRetry(String matchId, Long memberId, String picked, String opponent) {
-		try {
-			predictionRepository.upsert(matchId, memberId, picked, opponent);
-		} catch (CannotAcquireLockException e) {
-			predictionRepository.upsert(matchId, memberId, picked, opponent);
-		}
+		predictionRepository.upsert(matchId, memberId,
+				blue ? match.getBlueTeamCode() : match.getRedTeamCode(),
+				blue ? match.getRedTeamCode() : match.getBlueTeamCode());
+		return match;
 	}
 
 	/**

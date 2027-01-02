@@ -29,6 +29,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -94,6 +96,8 @@ class MobileMatchCardMySqlIntegrationTest {
 	@Autowired
 	private EntityManagerFactory entityManagerFactory;
 	@Autowired
+	private PlatformTransactionManager transactionManager;
+	@Autowired
 	private JdbcTemplate jdbc;
 
 	private final LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
@@ -106,7 +110,8 @@ class MobileMatchCardMySqlIntegrationTest {
 		service = new MobileScheduleService(matchRepository, gameRepository, teamRepository,
 				new LiveStateStore(), snapshotRepository, subscriptionRepository,
 				new MatchPredictionService(
-						new MatchPredictionRepository(new NamedParameterJdbcTemplate(jdbc)), matchRepository));
+						new MatchPredictionRepository(new NamedParameterJdbcTemplate(jdbc)), matchRepository,
+						new TransactionTemplate(transactionManager)));
 		jdbc.update("INSERT INTO member (id, name, tag, role, created_at)"
 				+ " VALUES (1, 'me', '0001', 'USER', NOW()), (2, 'other', '0002', 'USER', NOW())");
 	}

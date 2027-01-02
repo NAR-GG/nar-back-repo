@@ -17,6 +17,9 @@ public class MatchPredictionRepository {
 	public record PickCount(String matchId, String teamCode, String opponentTeamCode, int votes, boolean mine) {
 	}
 
+	/** 회원 FK 제약 이름(V108). 탈퇴한 회원의 투표를 다른 무결성 오류와 구분하는 데 쓴다. */
+	public static final String MEMBER_FK = "fk_match_prediction_member";
+
 	private final NamedParameterJdbcTemplate jdbc;
 
 	/**

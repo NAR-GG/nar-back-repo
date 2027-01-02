@@ -23,6 +23,8 @@ import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -31,6 +33,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,6 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -118,7 +122,8 @@ class MatchPredictionMySqlIntegrationTest {
 					id, "m" + id);
 		}
 		predictions = new MatchPredictionService(
-				new MatchPredictionRepository(new NamedParameterJdbcTemplate(jdbc)), matchRepository);
+				new MatchPredictionRepository(new NamedParameterJdbcTemplate(jdbc)), matchRepository,
+				new TransactionTemplate(transactionManager));
 		schedules = new MobileScheduleService(matchRepository, gameRepository, mock(TeamRepository.class),
 				new LiveStateStore(), snapshotRepository, subscriptionRepository, predictions);
 	}
@@ -265,6 +270,44 @@ class MatchPredictionMySqlIntegrationTest {
 
 		assertThat(prediction("m", 2L)).isEqualTo(response(Status.OPEN, "HLE", 1, 0.0, 100.0));
 		assertRejected("m", "GEN", ErrorCode.DATA_NOT_FOUND);
+	}
+
+	@Test
+	void 마감을_확인하는_사이에_경기가_시작되면_표를_저장하지_않는다() throws Exception {
+		match("m", now.plusMinutes(1), "unstarted", 0, 0);
+		ExecutorService pool = Executors.newSingleThreadExecutor();
+		try {
+			// 폴러가 시작을 쓰고 아직 커밋하지 않은 순간에 투표가 들어온다.
+			Future<?> vote = new TransactionTemplate(transactionManager).execute(status -> {
+				jdbc.update("UPDATE league_match SET state = 'inProgress' WHERE id = 'm'");
+				Future<?> started = pool.submit(() -> assertRejected("m", "GEN", ErrorCode.MATCH_PREDICTION_CLOSED));
+				assertThatThrownBy(() -> started.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+				return started;
+			});
+			vote.get(20, TimeUnit.SECONDS);
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(rows()).isZero();
+	}
+
+	@Test
+	void 회원_번호가_없는_인증은_401_이다() {
+		match("m", now.plusDays(1), "unstarted", 0, 0);
+
+		assertThatThrownBy(() -> predictions.vote(null, "m", "GEN"))
+				.isInstanceOfSatisfying(ResponseStatusException.class,
+						e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+	}
+
+	@Test
+	void 회원_외래_키가_아닌_무결성_오류는_404_로_바꾸지_않는다() {
+		match("m", now.plusDays(1), "unstarted", 0, 0);
+		String tooLong = "G".repeat(60);
+		jdbc.update("UPDATE league_match SET blue_team_code = ? WHERE id = 'm'", tooLong);
+
+		assertThatThrownBy(() -> predictions.vote(ME, "m", tooLong))
+				.isInstanceOf(DataIntegrityViolationException.class);
 	}
 
 	@Test
