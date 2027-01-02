@@ -2,6 +2,7 @@ package com.toy.nar.domain.member.repository;
 
 import com.toy.nar.domain.member.entity.Member;
 import com.toy.nar.domain.member.repository.dto.MemberQuietHours;
+import com.toy.nar.domain.member.repository.dto.MemberSpoilerShield;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -48,6 +49,15 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
                    or m.pushPausedUntil is not null)
             """)
     List<MemberQuietHours> findQuietHoursByMemberIds(@Param("memberIds") Collection<Long> memberIds);
+
+    /** 푸시나 알림함에서 결과를 가려야 하는 회원만 한 방에 조회한다. 나머지 회원은 결과에 없다. */
+    @Query("""
+            select new com.toy.nar.domain.member.repository.dto.MemberSpoilerShield(m.id, m.pushScoreHidden)
+            from Member m
+            where m.id in :memberIds
+              and (m.pushScoreHidden = true or m.inAppResultHidden = true)
+            """)
+    List<MemberSpoilerShield> findSpoilerShieldsByMemberIds(@Param("memberIds") Collection<Long> memberIds);
 
     // 백오피스 상세: 관심 팀 이름을 같이 쓰므로 fetch 해둔다(OSIV off).
     @EntityGraph(attributePaths = "favoriteTeam")

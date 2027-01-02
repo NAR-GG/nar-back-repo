@@ -5,6 +5,8 @@ import com.toy.nar.common.i18n.LocalizedText;
 import com.toy.nar.domain.member.repository.DeviceTokenLanguage;
 import org.mockito.InOrder;
 import com.toy.nar.domain.member.repository.MemberDeviceRepository;
+import com.toy.nar.domain.member.repository.MemberRepository;
+import com.toy.nar.domain.member.repository.dto.MemberSpoilerShield;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -37,11 +39,14 @@ class QuietAwarePushSenderTest {
 	@Mock
 	private MemberDeviceRepository deviceRepository;
 
+	@Mock
+	private MemberRepository memberRepository;
+
 	private final MobilePushMessage message =
 			new MobilePushMessage("제목", "본문", Map.of("type", "TEST"));
 
 	private QuietAwarePushSender sender() {
-		return new QuietAwarePushSender(pushGateway, quietHoursResolver, deviceRepository);
+		return new QuietAwarePushSender(pushGateway, quietHoursResolver, deviceRepository, memberRepository);
 	}
 
 	private static Map<Long, List<String>> tokens() {
@@ -245,5 +250,59 @@ class QuietAwarePushSenderTest {
 		// 하나라도 빠지면 그 언어의 죽은 토큰이 비활성화되지 않는다.
 		assertThat(outcome.result().invalidTokens()).containsExactly("loud-a", "loud-b", "quiet-a");
 		assertThat(outcome.result().failureCount()).isEqualTo(3);
+	}
+
+	@Test
+	void 스포일러_방지_회원은_자기_언어의_결과_없는_메시지를_받고_언어_조회는_한_번이다() {
+		MobilePushMessage message = TRILINGUAL.withSpoilerFree(new MobilePushMessage(
+				"가림", "가림 본문", Map.of("type", "HIDDEN"),
+				Map.of(AppLanguage.EN, new LocalizedText("Hidden", "Hidden body"))));
+		Map<Long, List<String>> byMember = new LinkedHashMap<>();
+		byMember.put(1L, List.of("ko-1"));
+		byMember.put(2L, List.of("ko-2", "en-2"));
+		byMember.put(3L, List.of("ko-3"));
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of());
+		when(deviceRepository.findTokenLanguages(any(), any()))
+				.thenReturn(List.of(new DeviceTokenLanguage("en-2", "en")));
+		when(pushGateway.send(any(), any(), any())).thenAnswer(invocation -> {
+			List<String> tokens = invocation.getArgument(0);
+			return new MobilePushResult(tokens.size(), 0, List.of(), tokens);
+		});
+
+		// 3번은 앱 내 경기결과만 가린 회원 — 푸시는 그대로 받는다.
+		QuietAwarePushSender.Outcome outcome = sender().send(byMember, message,
+				List.of(new MemberSpoilerShield(2L, true), new MemberSpoilerShield(3L, false)));
+
+		verify(pushGateway).send(eq(List.of("ko-1", "ko-3")), eq(message), any());
+		verify(pushGateway).send(eq(List.of("ko-2")), eq(message.spoilerFree()), any());
+		verify(pushGateway).send(eq(List.of("en-2")),
+				eq(new MobilePushMessage("Hidden", "Hidden body", Map.of("type", "HIDDEN"))), any());
+		verify(pushGateway, times(3)).send(any(), any(), any());
+		verify(deviceRepository, times(1)).findTokenLanguages(any(), any());
+		assertThat(outcome.result().successCount()).isEqualTo(4);
+	}
+
+	@Test
+	void 잠자기면_스포일러_방지_회원도_보내지_않는다() {
+		when(quietHoursResolver.quietMemberIds(any())).thenReturn(Set.of(1L, 2L));
+
+		sender().send(tokens(), message.withSpoilerFree(message), List.of(new MemberSpoilerShield(2L, true)));
+
+		verify(pushGateway, never()).send(any(), any());
+	}
+
+	@Test
+	void 가릴_것이_없는_알림은_설정을_조회하지_않는다() {
+		assertThat(sender().spoilerShields(List.of(1L), message)).isEmpty();
+
+		verify(memberRepository, never()).findSpoilerShieldsByMemberIds(any());
+	}
+
+	@Test
+	void 설정_조회가_실패하면_전원에게_결과를_뺀다() {
+		when(memberRepository.findSpoilerShieldsByMemberIds(any())).thenThrow(new RuntimeException("pool exhausted"));
+
+		assertThat(sender().spoilerShields(List.of(1L, 2L), message.withSpoilerFree(message)))
+				.containsExactly(new MemberSpoilerShield(1L, true), new MemberSpoilerShield(2L, true));
 	}
 }

@@ -76,13 +76,13 @@ class TeamLiveEventPushFanOutBatchTest {
 		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2"), device(3L, "token-3")));
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(1L, 2L, 3L));
-		when(quietAwarePushSender.send(any(), any()))
+		when(quietAwarePushSender.send(any(), any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(3, 0, List.of(), List.of("token-1", "token-2", "token-3")), List.of()));
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 10L, null, "KILL", "제목", "본문");
 
 		ArgumentCaptor<Map<Long, List<String>>> byMember = ArgumentCaptor.forClass(Map.class);
-		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any());
+		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any(), any());
 		assertThat(byMember.getValue().values().stream().flatMap(List::stream).toList())
 				.containsExactly("token-1", "token-2", "token-3");
 
@@ -101,7 +101,7 @@ class TeamLiveEventPushFanOutBatchTest {
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(1L, 2L));
 		// token-2 만 성공
-		when(quietAwarePushSender.send(any(), any()))
+		when(quietAwarePushSender.send(any(), any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 1, List.of(), List.of("token-2")), List.of()));
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 11L, null, "KILL", "제목", "본문");
@@ -116,7 +116,7 @@ class TeamLiveEventPushFanOutBatchTest {
 		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2")));
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(1L, 2L));
-		when(quietAwarePushSender.send(any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
+		when(quietAwarePushSender.send(any(), any(), any())).thenReturn(new QuietAwarePushSender.Outcome(
 				new MobilePushResult(1, 0, List.of(), List.of("token-1")), List.of(2L)));
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 15L, null, "KILL", "제목", "본문");
@@ -138,13 +138,13 @@ class TeamLiveEventPushFanOutBatchTest {
 		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2")));
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(2L));
-		when(quietAwarePushSender.send(any(), any()))
+		when(quietAwarePushSender.send(any(), any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(1, 0, List.of(), List.of("token-2")), List.of()));
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 12L, null, "KILL", "제목", "본문");
 
 		ArgumentCaptor<Map<Long, List<String>>> byMember = ArgumentCaptor.forClass(Map.class);
-		verify(quietAwarePushSender).send(byMember.capture(), any());
+		verify(quietAwarePushSender).send(byMember.capture(), any(), any());
 		assertThat(byMember.getValue().values().stream().flatMap(List::stream).toList())
 				.containsExactly("token-2");
 	}
@@ -158,7 +158,7 @@ class TeamLiveEventPushFanOutBatchTest {
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 13L, null, "KILL", "제목", "본문");
 
-		verify(quietAwarePushSender, never()).send(any(), any());
+		verify(quietAwarePushSender, never()).send(any(), any(), any());
 	}
 
 	@Test
@@ -167,13 +167,13 @@ class TeamLiveEventPushFanOutBatchTest {
 		givenSubscribers(List.of(device(1L, "token-1"), device(2L, "token-2")));
 		when(deliveryRepository.reserveAll(any(), anyString(), anyInt(), anyString(), anyLong()))
 				.thenReturn(List.of(1L, 2L));
-		when(quietAwarePushSender.send(any(), any()))
+		when(quietAwarePushSender.send(any(), any(), any()))
 				.thenReturn(new QuietAwarePushSender.Outcome(new MobilePushResult(2, 0, List.of(), List.of("token-1", "token-2")), List.of()));
 
 		service.notifyLiveEvent(MATCH_ID, SET_NUMBER, 14L, null, "KILL", "제목", "본문");
 
 		ArgumentCaptor<Map<Long, List<String>>> byMember = ArgumentCaptor.forClass(Map.class);
-		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any());
+		verify(quietAwarePushSender, times(1)).send(byMember.capture(), any(), any());
 		assertThat(byMember.getValue())
 				.containsExactlyInAnyOrderEntriesOf(Map.of(1L, List.of("token-1"), 2L, List.of("token-2")));
 		verify(pushGateway, never()).send(any(), any());
