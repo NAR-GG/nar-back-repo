@@ -23,6 +23,9 @@ public record MemberNotificationFilter(
 			conditions.add(cb.equal(root.get("member").get("id"), memberId));
 			if (!types.isEmpty()) {
 				conditions.add(root.get("type").in(types));
+			} else {
+				// 조건 없는 조회는 구버전 앱의 마이구독 피드가 쓴다. 모르는 종류를 구독 알림으로 그리므로 뺀다.
+				conditions.add(cb.notEqual(root.get("type"), MemberNotificationType.COMMUNITY_SCRAP));
 			}
 			if (!playerIds.isEmpty()) {
 				// data.playerId 는 솔랭 알림에만 있다. 타입을 함께 걸어야 회원의 전체 행을 읽지 않고

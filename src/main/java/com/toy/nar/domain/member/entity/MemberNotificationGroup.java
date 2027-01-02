@@ -16,6 +16,18 @@ public enum MemberNotificationGroup {
 			MemberNotificationType.COMMUNITY_REPORT_RESULT,
 			MemberNotificationType.COMMUNITY_RESTRICTION)),
 
+	/**
+	 * 소식함의 '활동' 탭({@link #COMMUNITY} + 내 스크랩 기록). COMMUNITY 에 스크랩을 넣지 않는 이유:
+	 * 스토어 1.0.42 와 이전 웹이 COMMUNITY 를 조회하는데 스크랩 종류를 몰라 기본 종 아이콘으로 그린다.
+	 */
+	ACTIVITY(Set.of(
+			MemberNotificationType.COMMUNITY_COMMENT,
+			MemberNotificationType.COMMUNITY_REPLY,
+			MemberNotificationType.COMMUNITY_LIKE,
+			MemberNotificationType.COMMUNITY_SCRAP,
+			MemberNotificationType.COMMUNITY_REPORT_RESULT,
+			MemberNotificationType.COMMUNITY_RESTRICTION)),
+
 	/** 구독한 선수의 솔랭 알림. */
 	SOLO(Set.of(MemberNotificationType.PLAYER_SOLO_RANK_STARTED)),
 

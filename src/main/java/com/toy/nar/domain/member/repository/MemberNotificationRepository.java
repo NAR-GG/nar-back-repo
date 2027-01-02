@@ -66,6 +66,12 @@ public interface MemberNotificationRepository
 	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId AND n.id IN :ids")
 	int deleteByMemberAndIds(@Param("memberId") Long memberId, @Param("ids") Collection<Long> ids);
 
+	/** 글 하나에 대한 내 스크랩 기록을 지운다. (member_id, type) 인덱스로 내 스크랩 행만 읽는다. */
+	@Modifying(clearAutomatically = true)
+	@Query(value = "DELETE FROM member_notification WHERE member_id = :memberId AND type = 'COMMUNITY_SCRAP' "
+			+ "AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.postId')) = :postId", nativeQuery = true)
+	int deleteScrapByMemberAndPost(@Param("memberId") Long memberId, @Param("postId") String postId);
+
 	/**
 	 * 보존 기간이 지난 알림을 타입별로 청크 삭제한다. 삭제한 행 수를 반환한다.
 	 *

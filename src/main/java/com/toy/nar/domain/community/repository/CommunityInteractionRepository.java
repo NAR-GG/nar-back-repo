@@ -43,6 +43,11 @@ public class CommunityInteractionRepository {
 		return toggle("community_comment_like", "comment_id", commentId, memberId);
 	}
 
+	/** 글 행을 잠가 같은 글의 토글을 한 줄로 세운다. 데드락을 피하려면 트랜잭션에서 다른 락보다 먼저 잡는다. */
+	public void lockPost(long postId) {
+		jdbcTemplate.queryForList("SELECT id FROM community_post WHERE id = ? FOR UPDATE", Long.class, postId);
+	}
+
 	public ToggleResult toggleScrap(long postId, long memberId) {
 		return toggle("community_scrap", "post_id", postId, memberId);
 	}

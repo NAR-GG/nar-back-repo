@@ -15,6 +15,8 @@ public enum MemberNotificationType {
 	COMMUNITY_COMMENT,
 	COMMUNITY_REPLY,
 	COMMUNITY_LIKE,
+	/** 내가 글을 스크랩한 기록. 푸시 없이 읽음 상태로 남고, 이 종류를 명시한 조회에만 내려간다. */
+	COMMUNITY_SCRAP,
 	COMMUNITY_REPORT_RESULT,
 	COMMUNITY_RESTRICTION
 }
