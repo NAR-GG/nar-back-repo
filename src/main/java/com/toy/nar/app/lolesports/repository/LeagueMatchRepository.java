@@ -1,7 +1,9 @@
 package com.toy.nar.app.lolesports.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -9,8 +11,14 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface LeagueMatchRepository extends JpaRepository<LeagueMatch, String> {
+
+	/** 트랜잭션이 끝날 때까지 상태가 바뀌지 않게 공유 락으로 읽는다. 공유 락끼리는 서로 기다리지 않는다. */
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("SELECT m FROM LeagueMatch m WHERE m.id = :id")
+	Optional<LeagueMatch> findByIdForShare(@Param("id") String id);
 
 	interface MonthlyMatchCountRow {
 		LocalDate getMatchDay();

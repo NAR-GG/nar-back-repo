@@ -55,6 +55,7 @@ public class SecurityConfig {
                                 HttpMethod.PUT,
                                 "/api/mobile/live/games/*/participants/*/my-rating"
                         ).authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/mobile/matches/*/prediction").authenticated()
                         .requestMatchers(
                                 HttpMethod.DELETE,
                                 "/api/mobile/live/games/*/participants/*/my-rating"

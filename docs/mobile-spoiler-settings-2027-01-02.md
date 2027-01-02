@@ -61,8 +61,8 @@ PUT /api/mobile/me/spoiler-settings
 
 | API | 결과가 드러나는 값 |
 |---|---|
-| `/api/mobile/schedules`, `/api/mobile/matches` | 팀별 `score` |
-| `/api/mobile/matches/{id}`, `/api/mobile/matches/{id}/games` | 팀별 `score`, 세트별 `winnerTeamCode`, 세트 개수 |
+| `/api/mobile/schedules`, `/api/mobile/matches`, `/api/mobile/matches/{id}`, `GET /api/mobile/me/match-subscriptions/matches` | 팀별 `score`, `setWinnerTeamCodes`(끝난 세트의 승리 팀. 배열 길이가 끝난 세트 수다), `liveSet.setNumber`(진행 중인 세트 번호. Bo3 의 3세트면 1:1 이다), `games` 의 세트 개수 |
+| `/api/mobile/matches/{id}/games` | 세트별 `winnerTeamCode`, 세트 개수 |
 | `/api/mobile/live/games/*` | 킬·오브젝트 이벤트, 선수 기록·평점 |
 | `/api/mobile/players/{id}`, `/worlds` | 대회 경기별 `win`, 승·패 합계(솔랭 기록은 가리지 않는다) |
 

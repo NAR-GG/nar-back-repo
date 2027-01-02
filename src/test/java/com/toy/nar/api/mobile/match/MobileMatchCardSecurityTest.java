@@ -7,6 +7,8 @@ import com.toy.nar.app.auth.CustomOAuth2UserService;
 import com.toy.nar.app.auth.JwtTokenProvider;
 import com.toy.nar.app.auth.OAuth2AuthenticationFailureHandler;
 import com.toy.nar.app.auth.OAuth2AuthenticationSuccessHandler;
+import com.toy.nar.app.mobile.prediction.MatchPredictionService;
+import com.toy.nar.app.mobile.prediction.dto.MatchPredictionResponse;
 import com.toy.nar.app.mobile.schedule.MobileScheduleCacheableService;
 import com.toy.nar.app.mobile.schedule.MobileScheduleService;
 import com.toy.nar.app.mobile.schedule.dto.MobileScheduleListResponse.MobileMatchSummary;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -57,6 +61,8 @@ class MobileMatchCardSecurityTest {
 	private MobileScheduleCacheableService scheduleCacheableService;
 	@MockitoBean
 	private MobileMatchSubscriptionService subscriptionService;
+	@MockitoBean
+	private MatchPredictionService predictionService;
 	@MockitoBean
 	private JwtTokenProvider jwtTokenProvider;
 	@MockitoBean
@@ -104,7 +110,7 @@ class MobileMatchCardSecurityTest {
 		MobileTeamResult team = new MobileTeamResult("Gen.G", "GEN", null, 0);
 		when(scheduleService.getSubscribedMatches(7L, KST)).thenReturn(List.of(new MobileMatchSummary(
 				"m1", "2027-01-03", "17:00", "unstarted", "플레이-인 | GEN vs HLE", "LCK", team, team,
-				null, List.of(), 5, List.of(), List.of(), null, true)));
+				null, List.of(), 5, List.of(), List.of(), null, true, null)));
 		when(subscriptionService.getSubscribedMatchIds(7L)).thenReturn(List.of("m1", "done"));
 
 		mockMvc.perform(get("/api/mobile/me/match-subscriptions/matches").header("Authorization", "Bearer good"))
@@ -121,5 +127,34 @@ class MobileMatchCardSecurityTest {
 	void 알림_신청_목록은_로그인이_없으면_401() throws Exception {
 		mockMvc.perform(get("/api/mobile/me/match-subscriptions/matches")).andExpect(status().isUnauthorized());
 		verifyNoInteractions(scheduleService);
+	}
+
+	@Test
+	void 승부예측_투표는_로그인이_필요하고_투표_결과를_돌려준다() throws Exception {
+		when(predictionService.vote(7L, "m1", "GEN")).thenReturn(new MatchPredictionResponse(
+				MatchPredictionResponse.Status.OPEN, "GEN", 8, 87.5, 12.5));
+
+		mockMvc.perform(put("/api/mobile/matches/m1/prediction").header("Authorization", "Bearer good")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"teamCode\":\"GEN\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("OPEN"))
+				.andExpect(jsonPath("$.myTeamCode").value("GEN"))
+				.andExpect(jsonPath("$.participantCount").value(8))
+				.andExpect(jsonPath("$.bluePercent").value(87.5))
+				.andExpect(jsonPath("$.redPercent").value(12.5));
+		mockMvc.perform(put("/api/mobile/matches/m1/prediction").header("Authorization", "Bearer good")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"teamCode\":\" \"}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void 승부예측_투표는_로그인이_없거나_만료면_401() throws Exception {
+		mockMvc.perform(put("/api/mobile/matches/m1/prediction")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"teamCode\":\"GEN\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(put("/api/mobile/matches/m1/prediction").header("Authorization", "Bearer expired")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"teamCode\":\"GEN\"}"))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(predictionService);
 	}
 }

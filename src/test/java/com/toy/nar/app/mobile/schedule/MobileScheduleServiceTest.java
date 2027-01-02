@@ -55,7 +55,8 @@ class MobileScheduleServiceTest {
 		minuteSnapshotRepository = mock(LiveGameMinuteSnapshotRepository.class);
 		service = new MobileScheduleService(leagueMatchRepository, leagueMatchGameRepository,
 				teamRepository, liveStateStore, minuteSnapshotRepository,
-				mock(com.toy.nar.domain.member.repository.MemberMatchSubscriptionRepository.class));
+				mock(com.toy.nar.domain.member.repository.MemberMatchSubscriptionRepository.class),
+				mock(com.toy.nar.app.mobile.prediction.MatchPredictionService.class));
 	}
 
 	@Test
