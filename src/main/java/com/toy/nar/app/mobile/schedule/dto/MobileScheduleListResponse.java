@@ -1,6 +1,7 @@
 package com.toy.nar.app.mobile.schedule.dto;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.toy.nar.app.mobile.prediction.dto.MatchPredictionResponse;
 import com.toy.nar.common.i18n.DisplayText;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -39,7 +40,9 @@ public record MobileScheduleListResponse(
 			MobileLiveSet liveSet,
 			@Schema(description = "로그인 회원이 이 경기를 경기 단위로 알림 신청했는지. 팀 구독은 반영하지 않는다. "
 					+ "비로그인이면 null", nullable = true)
-			Boolean subscribed) {
+			Boolean subscribed,
+			@Schema(description = "승부예측 상태·내 선택·비율")
+			MatchPredictionResponse prediction) {
 	}
 
 	public record MobileLiveSet(

@@ -40,6 +40,11 @@ public enum ErrorCode {
 	COMMUNITY_ALREADY_VOTED(HttpStatus.CONFLICT, "이미 투표했습니다."),
 	COMMUNITY_POLL_CLOSED(HttpStatus.CONFLICT, "마감된 투표입니다."),
 
+	/* 승부예측 */
+	MATCH_PREDICTION_CLOSED(HttpStatus.CONFLICT, "투표가 마감된 경기입니다."),
+	MATCH_PREDICTION_UNDECIDED(HttpStatus.CONFLICT, "아직 대진이 정해지지 않은 경기입니다."),
+	MATCH_PREDICTION_TEAM_MISMATCH(HttpStatus.CONFLICT, "이 경기의 팀이 아닙니다. 경기 정보를 새로 불러와 주세요."),
+
 	/* 솔랭 응원 */
 	SOLO_RANK_NOT_LIVE(HttpStatus.CONFLICT, "지금 솔로 랭크 중이 아닌 선수입니다."),
 	SOLO_RANK_CHEER_RATE_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "응원을 너무 빠르게 보내고 있습니다."),

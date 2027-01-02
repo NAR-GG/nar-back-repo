@@ -118,7 +118,7 @@ class MobileScheduleControllerTest {
 								List.of(),
 								3,
 								List.of(new MobileScheduleListResponse.MobileGameSummary(1, "game-1", 100L, null, null, null)),
-								List.of(), null, null))));
+								List.of(), null, null, null))));
 
 		mockMvc.perform(get("/api/mobile/schedules")
 						.param("date", "2026-04-01")

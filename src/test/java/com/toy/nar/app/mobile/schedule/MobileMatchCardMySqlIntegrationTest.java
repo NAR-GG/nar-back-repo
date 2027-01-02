@@ -6,11 +6,13 @@ import com.toy.nar.app.lolesports.live.repository.LiveGameMinuteSnapshotReposito
 import com.toy.nar.app.lolesports.repository.LeagueMatch;
 import com.toy.nar.app.lolesports.repository.LeagueMatchGameRepository;
 import com.toy.nar.app.lolesports.repository.LeagueMatchRepository;
+import com.toy.nar.app.mobile.prediction.MatchPredictionService;
 import com.toy.nar.app.mobile.schedule.dto.MobileScheduleListResponse.MobileLiveSet;
 import com.toy.nar.app.mobile.schedule.dto.MobileScheduleListResponse.MobileMatchSummary;
 import com.toy.nar.domain.member.repository.MemberMatchSubscriptionRepository;
 import com.toy.nar.domain.participant.entity.Team;
 import com.toy.nar.domain.participant.repository.TeamRepository;
+import com.toy.nar.domain.prediction.repository.MatchPredictionRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -24,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
@@ -101,7 +104,9 @@ class MobileMatchCardMySqlIntegrationTest {
 		TeamRepository teamRepository = mock(TeamRepository.class);
 		when(teamRepository.findById(3L)).thenReturn(Optional.of(Team.builder().name("Gen.G").code("GEN").build()));
 		service = new MobileScheduleService(matchRepository, gameRepository, teamRepository,
-				new LiveStateStore(), snapshotRepository, subscriptionRepository);
+				new LiveStateStore(), snapshotRepository, subscriptionRepository,
+				new MatchPredictionService(
+						new MatchPredictionRepository(new NamedParameterJdbcTemplate(jdbc)), matchRepository));
 		jdbc.update("INSERT INTO member (id, name, tag, role, created_at)"
 				+ " VALUES (1, 'me', '0001', 'USER', NOW()), (2, 'other', '0002', 'USER', NOW())");
 	}

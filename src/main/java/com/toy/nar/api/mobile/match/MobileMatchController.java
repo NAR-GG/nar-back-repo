@@ -1,12 +1,17 @@
 package com.toy.nar.api.mobile.match;
 
+import com.toy.nar.api.mobile.match.dto.MatchPredictionRequest;
+import com.toy.nar.app.mobile.prediction.MatchPredictionService;
+import com.toy.nar.app.mobile.prediction.dto.MatchPredictionResponse;
 import com.toy.nar.app.mobile.schedule.MobileScheduleService;
 import com.toy.nar.app.mobile.schedule.dto.MobileMatchGamesResponse;
 import com.toy.nar.app.mobile.schedule.dto.MobileMatchPageResponse;
 import com.toy.nar.app.mobile.schedule.dto.MobileScheduleListResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -15,6 +20,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +36,7 @@ import java.time.LocalDate;
 public class MobileMatchController {
 
 	private final MobileScheduleService mobileScheduleService;
+	private final MatchPredictionService matchPredictionService;
 
 	@Operation(
 			summary = "모바일 경기 리스트 커서 페이지 조회",
@@ -86,6 +94,21 @@ public class MobileMatchController {
 			@AuthenticationPrincipal Long memberId) {
 		return ResponseEntity.ok(mobileScheduleService.getMatch(
 				matchId, MobileScheduleService.resolveOffset(utcOffset), memberId));
+	}
+
+	@Operation(
+			summary = "승부예측 투표·변경",
+			description = "이길 팀을 고릅니다. 경기마다 한 표이고, 마감 전에 다시 보내면 선택이 바뀝니다. "
+					+ "응답은 경기 항목의 prediction 과 같고 투표했으므로 비율이 채워집니다. "
+					+ "마감·대진 미정·이 경기에 없는 팀이면 409, 없는 경기면 404입니다.")
+	@SecurityRequirement(name = "bearerAuth")
+	@PutMapping("/{matchId}/prediction")
+	public ResponseEntity<MatchPredictionResponse> vote(
+			@AuthenticationPrincipal Long memberId,
+			@Parameter(description = "매치 ID", example = "113990000000000001")
+			@PathVariable String matchId,
+			@Valid @RequestBody MatchPredictionRequest request) {
+		return ResponseEntity.ok(matchPredictionService.vote(memberId, matchId, request.teamCode()));
 	}
 
 	@Operation(

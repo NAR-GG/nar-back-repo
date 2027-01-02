@@ -9,6 +9,8 @@ import com.toy.nar.app.lolesports.live.repository.LiveGameMinuteSnapshotReposito
 import com.toy.nar.app.lolesports.repository.LeagueMatch;
 import com.toy.nar.app.lolesports.repository.LeagueMatchGameRepository;
 import com.toy.nar.app.lolesports.repository.LeagueMatchRepository;
+import com.toy.nar.app.mobile.prediction.MatchPredictionService;
+import com.toy.nar.app.mobile.prediction.dto.MatchPredictionResponse;
 import com.toy.nar.app.mobile.schedule.dto.MobileMatchGamesResponse;
 import com.toy.nar.app.mobile.schedule.dto.MobileMatchPageResponse;
 import com.toy.nar.app.mobile.schedule.dto.MobileScheduleCalendarResponse;
@@ -99,6 +101,7 @@ public class MobileScheduleService {
 	private final LiveStateStore liveStateStore;
 	private final LiveGameMinuteSnapshotRepository minuteSnapshotRepository;
 	private final MemberMatchSubscriptionRepository matchSubscriptionRepository;
+	private final MatchPredictionService matchPredictionService;
 
 	public MobileScheduleFilterResponse getFilters(String league) {
 		String normalizedLeague = normalizeLeague(league);
@@ -192,7 +195,7 @@ public class MobileScheduleService {
 		return getDailySchedules(date, league, teamId, DEFAULT_OFFSET, null);
 	}
 
-	/** {@code memberId} 는 로그인 회원(비로그인이면 null). 경기별 알림 신청 여부를 채우는 데만 쓴다. */
+	/** {@code memberId} 는 로그인 회원(비로그인이면 null). 경기별 알림 신청 여부와 승부예측을 채우는 데만 쓴다. */
 	public MobileScheduleListResponse getDailySchedules(
 			LocalDate date, List<String> league, List<Long> teamId, ZoneOffset offset, Long memberId) {
 		if (date == null) {
@@ -451,17 +454,19 @@ public class MobileScheduleService {
 		Set<String> subscribedIds = memberId == null
 				? null
 				: matchSubscriptionRepository.findSubscribedMatchIds(memberId, matchIds);
-		return toMatchSummaries(page, offset, subscribedIds);
+		return toMatchSummaries(page, offset, memberId, subscribedIds);
 	}
 
-	/** 경기 수와 무관하게 세트·라이브 조회는 한 번씩이다. {@code subscribedIds} 가 null 이면 비로그인. */
+	/** 경기 수와 무관하게 세트·라이브·승부예측 조회는 한 번씩이다. {@code subscribedIds} 가 null 이면 비로그인. */
 	private List<MobileScheduleListResponse.MobileMatchSummary> toMatchSummaries(
-			List<LeagueMatch> page, ZoneOffset offset, Set<String> subscribedIds) {
+			List<LeagueMatch> page, ZoneOffset offset, Long memberId, Set<String> subscribedIds) {
 		Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId = loadGames(page);
 		Map<String, MobileScheduleListResponse.MobileLiveSet> liveSets = loadLiveSets(page, gamesByMatchId);
+		Map<String, MatchPredictionResponse> predictions = matchPredictionService.findByMatches(page, memberId);
 		return page.stream()
 				.map(match -> toMatchSummary(match, gamesByMatchId, offset, liveSets.get(match.getId()),
-						subscribedIds == null ? null : subscribedIds.contains(match.getId())))
+						subscribedIds == null ? null : subscribedIds.contains(match.getId()),
+						predictions.get(match.getId())))
 				.toList();
 	}
 
@@ -475,7 +480,7 @@ public class MobileScheduleService {
 		List<LeagueMatch> matches = leagueMatchRepository.findOpenSubscribedMatches(
 				memberId, LocalDateTime.now(ZoneOffset.UTC).minus(SUBSCRIBED_MATCH_GRACE));
 		Set<String> ids = matches.stream().map(LeagueMatch::getId).collect(Collectors.toSet());
-		return toMatchSummaries(matches, offset, ids);
+		return toMatchSummaries(matches, offset, memberId, ids);
 	}
 
 	/**
@@ -782,7 +787,8 @@ public class MobileScheduleService {
 			Map<String, List<MobileScheduleListResponse.MobileGameSummary>> gamesByMatchId,
 			ZoneOffset offset,
 			MobileScheduleListResponse.MobileLiveSet liveSet,
-			Boolean subscribed) {
+			Boolean subscribed,
+			MatchPredictionResponse prediction) {
 		return new MobileScheduleListResponse.MobileMatchSummary(
 				match.getId(),
 				match.getMatchDate() != null
@@ -809,7 +815,8 @@ public class MobileScheduleService {
 				gamesByMatchId.getOrDefault(match.getId(), List.of()),
 				setWinnerTeamCodes(match),
 				liveSet,
-				subscribed);
+				subscribed,
+				prediction);
 	}
 
 	private Map<String, List<MobileScheduleListResponse.MobileGameSummary>> loadGames(List<LeagueMatch> matches) {
