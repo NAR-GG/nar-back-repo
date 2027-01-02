@@ -40,8 +40,10 @@ public interface MemberNotificationRepository
 
 	Optional<MemberNotification> findByIdAndMember_Id(Long id, Long memberId);
 
+	/** 묶음을 지정하지 않는 기존 앱용. 그 앱에 보이지 않는 서비스 공지는 건드리지 않는다. */
 	@Modifying(clearAutomatically = true)
-	@Query("UPDATE MemberNotification n SET n.readAt = :now WHERE n.member.id = :memberId AND n.readAt IS NULL")
+	@Query("UPDATE MemberNotification n SET n.readAt = :now WHERE n.member.id = :memberId AND n.readAt IS NULL "
+			+ "AND n.type <> com.toy.nar.domain.member.entity.MemberNotificationType.SERVICE_NOTICE")
 	int markAllReadByMember(@Param("memberId") Long memberId, @Param("now") LocalDateTime now);
 
 	@Modifying(clearAutomatically = true)
@@ -53,8 +55,10 @@ public interface MemberNotificationRepository
 
 	int deleteByIdAndMember_Id(Long id, Long memberId);
 
+	/** 묶음을 지정하지 않는 기존 앱용. 그 앱에 보이지 않는 서비스 공지는 지우지 않는다. */
 	@Modifying(clearAutomatically = true)
-	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId")
+	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId "
+			+ "AND n.type <> com.toy.nar.domain.member.entity.MemberNotificationType.SERVICE_NOTICE")
 	int deleteAllByMember(@Param("memberId") Long memberId);
 
 	@Modifying(clearAutomatically = true)
@@ -65,6 +69,41 @@ public interface MemberNotificationRepository
 	@Modifying(clearAutomatically = true)
 	@Query("DELETE FROM MemberNotification n WHERE n.member.id = :memberId AND n.id IN :ids")
 	int deleteByMemberAndIds(@Param("memberId") Long memberId, @Param("ids") Collection<Long> ids);
+
+	/**
+	 * 게시된 공지를 지금 있는 모든 회원의 알림함에 넣는다. 이후 가입한 회원에게는 생기지 않는다.
+	 *
+	 * <p>{@code created_at} 을 공지의 {@code published_at} 과 똑같이 둔다 — 아래 수정·삭제가
+	 * {@code created_at} 인덱스로 이 공지의 행만 찾는 근거다.</p>
+	 */
+	@Modifying(flushAutomatically = true)
+	@Query(value = """
+			INSERT INTO member_notification (member_id, type, title, data, created_at)
+			SELECT m.id, 'SERVICE_NOTICE', n.title,
+			       JSON_OBJECT('type', 'SERVICE_NOTICE', 'noticeId', CAST(n.id AS CHAR)), n.published_at
+			FROM notice n CROSS JOIN member m
+			WHERE n.id = :noticeId AND n.published_at IS NOT NULL
+			""", nativeQuery = true)
+	int insertServiceNotice(@Param("noticeId") Long noticeId);
+
+	/** 공지 제목 수정을 알림함에 반영한다. */
+	@Modifying(flushAutomatically = true)
+	@Query(value = """
+			UPDATE member_notification mn JOIN notice n ON mn.created_at = n.published_at
+			SET mn.title = n.title
+			WHERE n.id = :noticeId AND mn.type = 'SERVICE_NOTICE'
+			  AND JSON_UNQUOTE(JSON_EXTRACT(mn.data, '$.noticeId')) = CAST(n.id AS CHAR)
+			""", nativeQuery = true)
+	int updateServiceNoticeTitle(@Param("noticeId") Long noticeId);
+
+	/** 공지를 모든 알림함에서 지운다. {@code published_at} 으로 찾으므로 게시를 내리거나 공지를 지우기 전에 부른다. */
+	@Modifying(flushAutomatically = true)
+	@Query(value = """
+			DELETE mn FROM member_notification mn JOIN notice n ON mn.created_at = n.published_at
+			WHERE n.id = :noticeId AND mn.type = 'SERVICE_NOTICE'
+			  AND JSON_UNQUOTE(JSON_EXTRACT(mn.data, '$.noticeId')) = CAST(n.id AS CHAR)
+			""", nativeQuery = true)
+	int deleteServiceNotice(@Param("noticeId") Long noticeId);
 
 	/**
 	 * 보존 기간이 지난 알림을 타입별로 청크 삭제한다. 삭제한 행 수를 반환한다.

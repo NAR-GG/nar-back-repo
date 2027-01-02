@@ -135,19 +135,31 @@ public class MemberNotificationService {
 			List<MemberNotification> items = hasNext ? fetched.subList(0, safeSize) : fetched;
 			return MemberNotificationListResponse.ofCursor(
 					items,
-					countUnread(memberId, byGroup ? group : null),
+					countUnread(memberId, byGroup ? group : null, requestedTypes),
 					safeSize,
 					hasNext ? MemberNotificationCursor.of(items.getLast()).encode() : null);
 		}
 		return MemberNotificationListResponse.ofPage(
 				notificationRepository.findPage(memberId, filter, safePage, safeSize),
-				countUnread(memberId, byGroup ? group : null));
+				countUnread(memberId, byGroup ? group : null, requestedTypes));
 	}
 
-	private long countUnread(Long memberId, MemberNotificationGroup group) {
-		return group != null
-				? notificationRepository.countByMember_IdAndTypeInAndReadAtIsNull(memberId, group.types())
-				: notificationRepository.countByMember_IdAndReadAtIsNull(memberId);
+	/**
+	 * 묶음이 없으면 전체 기준이되, 공지를 요청하지 않았으면 공지를 뺀다 — 공지를 모르는 기존 앱에
+	 * 보이지 않는 미읽음 숫자만 남지 않게 한다. type 조건을 걸지 않고 빼는 이유는 전체 미읽음 수가
+	 * (member_id, read_at) 인덱스만 읽어야 빠르기 때문이다(V67).
+	 */
+	private long countUnread(
+			Long memberId, MemberNotificationGroup group, Set<MemberNotificationType> requestedTypes) {
+		if (group != null) {
+			return notificationRepository.countByMember_IdAndTypeInAndReadAtIsNull(memberId, group.types());
+		}
+		long unread = notificationRepository.countByMember_IdAndReadAtIsNull(memberId);
+		if (unread == 0 || requestedTypes.contains(MemberNotificationType.SERVICE_NOTICE)) {
+			return unread;
+		}
+		return unread - notificationRepository.countByMember_IdAndTypeInAndReadAtIsNull(
+				memberId, Set.of(MemberNotificationType.SERVICE_NOTICE));
 	}
 
 	/** 파라미터가 없으면 null, {@code type=A,} 처럼 빈 값이 섞이면 null 원소가 온다. */
@@ -189,7 +201,7 @@ public class MemberNotificationService {
 		return notificationRepository.deleteByMemberAndIds(memberId, notificationIds);
 	}
 
-	/** 회원의 알림을 모두(group 이 있으면 그 묶음만) 삭제하고 삭제 건수를 반환한다. */
+	/** 회원의 알림을 모두(group 이 있으면 그 묶음만, 없으면 서비스 공지를 빼고) 삭제하고 삭제 건수를 반환한다. */
 	@Transactional
 	public int deleteAll(Long memberId, MemberNotificationGroup group) {
 		requireLogin(memberId);

@@ -15,7 +15,7 @@
 
 | 값 | 포함하는 `type` | 용도 |
 |---|---|---|
-| `SUBSCRIPTION` | 아래 `SOLO` + `MATCH` | '알림' 탭 전체(커뮤니티 제외) |
+| `SUBSCRIPTION` | 아래 `SOLO` + `MATCH` + `SERVICE_NOTICE`([서비스 공지](mobile-service-notice-2027-01-03.md)) | '알림' 탭 전체(커뮤니티 제외) |
 | `SOLO` | `PLAYER_SOLO_RANK_STARTED` | 솔랭 |
 | `MATCH` | `SET_START`, `SET_END`, `LIVE_EVENT` | 경기 |
 | `COMMUNITY` | `COMMUNITY_COMMENT`, `COMMUNITY_REPLY`, `COMMUNITY_LIKE`, `COMMUNITY_REPORT_RESULT`, `COMMUNITY_RESTRICTION` | 커뮤니티(기존) |
@@ -40,6 +40,7 @@
   맞췄다. 1.0.42 앱과 현재 웹은 값이 없으면 파라미터를 아예 보내지 않는다. 삭제·읽음의 빈 `group` 은 400 이다(3번).
 - 정렬은 `createdAt` 내림차순, 같으면 `id` 내림차순이다.
 - `unreadCount` 는 `type` 없이 `group` 만 보내면 그 묶음 기준, 그 외에는 회원 전체 기준이다(기존 규칙).
+  단 `type` 에 `SERVICE_NOTICE` 가 없으면 서비스 공지는 세지 않는다.
   `playerId`·`unreadOnly` 는 `unreadCount` 를 바꾸지 않는다.
 
 ### 커서 방식
@@ -120,7 +121,7 @@ GET /api/mobile/me/notifications?group=SUBSCRIPTION&unreadOnly=true&cursor=MjAyN
 | `POST /api/mobile/me/notifications/read?group=SUBSCRIPTION` | 그 묶음만 읽음 처리 | `200`, 처리 건수 |
 | `DELETE /api/mobile/me/notifications?group=SUBSCRIPTION` | 그 묶음만 삭제 | `200`, 삭제 건수 |
 
-`group` 을 아예 보내지 않으면 기존처럼 **커뮤니티를 포함한 전체**가 대상이다. '알림' 탭에서는 `group=SUBSCRIPTION` 을 꼭 보낸다.
+`group` 을 아예 보내지 않으면 기존처럼 **커뮤니티를 포함한 전체**가 대상이다(서비스 공지는 제외). '알림' 탭에서는 `group=SUBSCRIPTION` 을 꼭 보낸다.
 `group=` 처럼 파라미터는 있는데 값이 비었으면 아무것도 처리하지 않고 400 이다.
 단건 읽음(`POST /{id}/read`)과 단건 삭제(`DELETE /{id}`)는 바뀌지 않았다.
 

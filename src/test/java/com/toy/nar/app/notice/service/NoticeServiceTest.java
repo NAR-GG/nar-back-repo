@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.toy.nar.app.mobile.push.MobilePushGateway;
 import com.toy.nar.common.error.exception.CustomException;
+import com.toy.nar.domain.member.repository.MemberNotificationRepository;
 import com.toy.nar.domain.notice.entity.Notice;
 import com.toy.nar.domain.notice.repository.NoticeRepository;
 import java.time.LocalDate;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class NoticeServiceTest {
@@ -26,6 +29,15 @@ class NoticeServiceTest {
 
     @Mock
     private NoticeRepository noticeRepository;
+
+    @Mock
+    private MemberNotificationRepository notificationRepository;
+
+    @Mock
+    private MobilePushGateway pushGateway;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @Test
     @DisplayName("발행 생성: publishedAt 이 찍히고 배너 종료일은 그날 23:59:59")
@@ -58,7 +70,7 @@ class NoticeServiceTest {
         Notice notice = new Notice("제목", "본문", false, null);
         notice.changePublished(true);
         LocalDateTime firstPublishedAt = notice.getPublishedAt();
-        when(noticeRepository.findById(1L)).thenReturn(Optional.of(notice));
+        when(noticeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(notice));
 
         noticeService.update(1L, "제목", "본문", false, null, true);
         assertThat(notice.getPublishedAt()).isEqualTo(firstPublishedAt);
@@ -82,7 +94,7 @@ class NoticeServiceTest {
     @Test
     @DisplayName("없는 공지 수정/삭제는 NOTICE_NOT_FOUND")
     void notFound() {
-        when(noticeRepository.findById(99L)).thenReturn(Optional.empty());
+        when(noticeRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> noticeService.update(99L, "t", "c", false, null, true))
                 .isInstanceOf(CustomException.class);
@@ -97,22 +109,22 @@ class NoticeServiceTest {
         when(noticeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Notice page = noticeService.create("광고 안내", "본문", false, null, true,
-                "ad-guide", "https://forms.gle/abc");
+                "ad-guide", "https://forms.gle/abc", false);
 
         assertThat(page.getSlug()).isEqualTo("ad-guide");
         assertThat(page.getActionUrl()).isEqualTo("https://forms.gle/abc");
         assertThatThrownBy(() -> noticeService.create("광고 안내", "본문", false, null, true,
-                "ad-guide", null)).isInstanceOf(CustomException.class);
+                "ad-guide", null, false)).isInstanceOf(CustomException.class);
     }
 
     @Test
     @DisplayName("slug 형식·버튼 주소 스킴 검증: 대문자/공백 slug, http·javascript 주소는 거부")
     void rejectInvalidInput() {
-        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, "Ad Guide", null))
+        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, "Ad Guide", null, false))
                 .isInstanceOf(CustomException.class);
-        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, null, "http://x.com"))
+        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, null, "http://x.com", false))
                 .isInstanceOf(CustomException.class);
-        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, null, "javascript:alert(1)"))
+        assertThatThrownBy(() -> noticeService.create("t", "c", false, null, true, null, "javascript:alert(1)", false))
                 .isInstanceOf(CustomException.class);
     }
 
@@ -120,12 +132,12 @@ class NoticeServiceTest {
     @DisplayName("수정 시 actionUrl: null 은 유지, 빈 문자열은 제거")
     void updateActionUrl() {
         Notice page = new Notice("t", "c", false, null, "ad-guide", "https://forms.gle/abc");
-        when(noticeRepository.findById(1L)).thenReturn(Optional.of(page));
+        when(noticeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(page));
 
         noticeService.update(1L, "t", "c", false, null, true);
         assertThat(page.getActionUrl()).isEqualTo("https://forms.gle/abc");
 
-        noticeService.update(1L, "t", "c", false, null, true, "");
+        noticeService.update(1L, "t", "c", false, null, true, "", false);
         assertThat(page.getActionUrl()).isNull();
     }
 
@@ -133,7 +145,7 @@ class NoticeServiceTest {
     @DisplayName("전용 페이지는 삭제 불가")
     void pageNotDeletable() {
         Notice page = new Notice("t", "c", false, null, "ad-guide", null);
-        when(noticeRepository.findById(1L)).thenReturn(Optional.of(page));
+        when(noticeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(page));
 
         assertThatThrownBy(() -> noticeService.delete(1L)).isInstanceOf(CustomException.class);
     }

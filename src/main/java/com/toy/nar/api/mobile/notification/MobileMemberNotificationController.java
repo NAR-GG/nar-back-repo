@@ -36,7 +36,7 @@ public class MobileMemberNotificationController {
 
 	@Operation(summary = "알림 리스트 조회",
 			description = "로그인한 회원이 받은 알림을 최신순으로 조회한다. type(여러 개 가능) 또는 "
-					+ "group(COMMUNITY·SOLO·MATCH·SUBSCRIPTION) 으로 필터 — 미지정 시 전체, 둘 다 오면 type 만 적용. "
+					+ "group(COMMUNITY·SOLO·MATCH·SUBSCRIPTION) 으로 필터 — 미지정 시 서비스 공지를 뺀 전체, 둘 다 오면 type 만 적용. "
 					+ "playerId(여러 개 가능)·unreadOnly 와 AND 로 조합된다. type 없이 group 만 있으면 "
 					+ "unreadCount 도 그 묶음 기준이다. cursor=first 로 시작해 nextCursor 를 이어 보내면 "
 					+ "커서 방식이고, 이때 page 는 무시하며 page·totalElements·totalPages 는 null 이다.")
@@ -56,7 +56,7 @@ public class MobileMemberNotificationController {
 	}
 
 	@Operation(summary = "알림 전체 읽음 처리",
-			description = "미읽음 알림을 모두 읽음으로 표시하고 처리한 건수를 반환한다. group 이 있으면 그 묶음만. "
+			description = "미읽음 알림을 모두 읽음으로 표시하고 처리한 건수를 반환한다. group 이 있으면 그 묶음만, 없으면 서비스 공지를 뺀 전체. "
 					+ "group 을 빈 값으로 보내면 400.")
 	@SecurityRequirement(name = "bearerAuth")
 	@PostMapping("/read")
@@ -79,7 +79,7 @@ public class MobileMemberNotificationController {
 	}
 
 	@Operation(summary = "알림 전체 삭제",
-			description = "회원의 알림을 모두 삭제하고 삭제 건수를 반환한다. group 이 있으면 그 묶음만. "
+			description = "회원의 알림을 모두 삭제하고 삭제 건수를 반환한다. group 이 있으면 그 묶음만, 없으면 서비스 공지를 뺀 전체. "
 					+ "group 을 빈 값으로 보내면 400.")
 	@SecurityRequirement(name = "bearerAuth")
 	@DeleteMapping

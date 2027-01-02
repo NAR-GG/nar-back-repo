@@ -26,6 +26,15 @@ public interface MemberDeviceRepository extends JpaRepository<MemberDevice, Long
 			@Param("tokens") Collection<String> tokens,
 			@Param("languages") Collection<String> languages);
 
+	/** 모든 회원의 활성 기기 토큰. 서비스 공지처럼 전원에게 보낼 때 쓴다. */
+	@Query("""
+			SELECT new com.toy.nar.domain.member.repository.MemberDeviceToken(d.member.id, d.fcmToken)
+			FROM MemberDevice d
+			WHERE d.active = true
+			ORDER BY d.member.id
+			""")
+	List<MemberDeviceToken> findActiveTokens();
+
 	Optional<MemberDevice> findByIdAndMember_Id(Long id, Long memberId);
 
 	/** 한 회원의 활성 기기 전부 — 커뮤니티 댓글 알림처럼 수신자가 1명인 발송용. */

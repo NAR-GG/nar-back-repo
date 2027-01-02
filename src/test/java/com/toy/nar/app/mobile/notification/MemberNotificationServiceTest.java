@@ -135,11 +135,12 @@ class MemberNotificationServiceTest {
 	}
 
 	@Test
-	void subscriptionGroupIsSoloPlusMatchWithoutCommunity() {
-		Set<MemberNotificationType> soloAndMatch = new HashSet<>(MemberNotificationGroup.SOLO.types());
-		soloAndMatch.addAll(MemberNotificationGroup.MATCH.types());
+	void subscriptionGroupIsSoloPlusMatchPlusNoticeWithoutCommunity() {
+		Set<MemberNotificationType> expected = new HashSet<>(MemberNotificationGroup.SOLO.types());
+		expected.addAll(MemberNotificationGroup.MATCH.types());
+		expected.add(MemberNotificationType.SERVICE_NOTICE);
 
-		assertThat(MemberNotificationGroup.SUBSCRIPTION.types()).isEqualTo(soloAndMatch)
+		assertThat(MemberNotificationGroup.SUBSCRIPTION.types()).isEqualTo(expected)
 				.doesNotContainAnyElementsOf(MemberNotificationGroup.COMMUNITY.types());
 	}
 

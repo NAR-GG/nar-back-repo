@@ -25,12 +25,13 @@ public enum MemberNotificationGroup {
 			MemberNotificationType.SET_END,
 			MemberNotificationType.LIVE_EVENT)),
 
-	/** 마이구독 알림 전체({@link #SOLO} + {@link #MATCH}). 소식함의 '알림' 탭이 쓴다. */
+	/** {@link #SOLO} + {@link #MATCH} + 서비스 공지. 소식함의 '알림' 탭이 쓴다. */
 	SUBSCRIPTION(Set.of(
 			MemberNotificationType.PLAYER_SOLO_RANK_STARTED,
 			MemberNotificationType.SET_START,
 			MemberNotificationType.SET_END,
-			MemberNotificationType.LIVE_EVENT));
+			MemberNotificationType.LIVE_EVENT,
+			MemberNotificationType.SERVICE_NOTICE));
 
 	private final Set<MemberNotificationType> types;
 
