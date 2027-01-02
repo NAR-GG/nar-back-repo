@@ -36,7 +36,8 @@ public class MobileMemberNotificationController {
 
 	@Operation(summary = "알림 리스트 조회",
 			description = "로그인한 회원이 받은 알림을 최신순으로 조회한다. type(여러 개 가능) 또는 "
-					+ "group(COMMUNITY·SOLO·MATCH·SUBSCRIPTION) 으로 필터 — 미지정 시 전체, 둘 다 오면 type 만 적용. "
+					+ "group(COMMUNITY·ACTIVITY·SOLO·MATCH·SUBSCRIPTION) 으로 필터 — 미지정 시 COMMUNITY_SCRAP 을 뺀 전체, "
+					+ "둘 다 오면 type 만 적용. "
 					+ "playerId(여러 개 가능)·unreadOnly 와 AND 로 조합된다. type 없이 group 만 있으면 "
 					+ "unreadCount 도 그 묶음 기준이다. cursor=first 로 시작해 nextCursor 를 이어 보내면 "
 					+ "커서 방식이고, 이때 page 는 무시하며 page·totalElements·totalPages 는 null 이다.")

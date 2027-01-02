@@ -19,6 +19,40 @@
 | `SOLO` | `PLAYER_SOLO_RANK_STARTED` | 솔랭 |
 | `MATCH` | `SET_START`, `SET_END`, `LIVE_EVENT` | 경기 |
 | `COMMUNITY` | `COMMUNITY_COMMENT`, `COMMUNITY_REPLY`, `COMMUNITY_LIKE`, `COMMUNITY_REPORT_RESULT`, `COMMUNITY_RESTRICTION` | 커뮤니티(기존) |
+| `ACTIVITY` | 위 `COMMUNITY` + `COMMUNITY_SCRAP` | '활동' 탭 전체(스크랩 포함) |
+
+## '활동' 탭과 스크랩 기록 (2027-01-03 추가)
+
+내가 커뮤니티 글을 스크랩하면 **나에게** 기록이 한 건 남는다. 글쓴이에게는 아무것도 가지 않고 푸시도 없다.
+
+| 칩 | 목록 요청 |
+|---|---|
+| 전체 | `group=ACTIVITY` |
+| 댓글 / 추천 / 답글 | `type=COMMUNITY_COMMENT` / `type=COMMUNITY_LIKE` / `type=COMMUNITY_REPLY` |
+| 스크랩 | `type=COMMUNITY_SCRAP` |
+
+```json
+{
+  "id": 90301,
+  "type": "COMMUNITY_SCRAP",
+  "title": "[티원 우승 가자] 글을 스크랩했습니다.",
+  "body": null,
+  "data": { "type": "COMMUNITY_SCRAP", "postId": "1234" },
+  "read": true,
+  "createdAt": "2027-01-03T12:00:00"
+}
+```
+
+- **`group=COMMUNITY` 와 조건 없는 목록에는 스크랩이 나오지 않는다.** 이 종류를 모르는 1.0.42 앱과 이전 웹이 쓰는 요청이라 뺐다.
+  '활동' 탭은 목록·모두 읽음·전체 삭제 모두 `group=ACTIVITY` 로 보낸다.
+- 탭하면 다른 커뮤니티 알림처럼 `data.postId` 의 글로 이동한다. 그 사이 글이 삭제됐으면 기록은 남아 있고 글 상세가 404 다.
+- `body` 는 항상 `null` 이다. 문장 전체가 `title` 에 있고 `Accept-Language` 에 따라 한국어·영어·베트남어로 온다.
+- 처음부터 `read: true` 라 `unreadCount` 에 세지 않고 `unreadOnly=true` 에도 나오지 않는다.
+- 스크랩을 해제하면 기록도 사라지고, 다시 스크랩하면 새 시각으로 하나만 생긴다. 기록을 지워도 스크랩은 유지된다.
+- 내가 차단한 작성자의 글은 스크랩은 되지만 기록은 남지 않는다. 기록은 다른 커뮤니티 알림처럼 30일 뒤 지워진다(스크랩은 유지).
+- 이 기능을 배포하기 전에 스크랩한 글은 기록이 없다.
+- 조건 없는 `DELETE` 는 기존처럼 전체가 대상이라 스크랩 기록도 지운다.
+- 백엔드가 먼저 나가야 한다. 이전 서버는 `ACTIVITY` 와 `COMMUNITY_SCRAP` 을 몰라 400 을 준다.
 
 ## 1. 목록 `GET /api/mobile/me/notifications`
 

@@ -60,6 +60,7 @@ public class MemberNotificationRetentionService {
 		retentionDays.put(MemberNotificationType.COMMUNITY_COMMENT, communityDays);
 		retentionDays.put(MemberNotificationType.COMMUNITY_REPLY, communityDays);
 		retentionDays.put(MemberNotificationType.COMMUNITY_LIKE, communityDays);
+		retentionDays.put(MemberNotificationType.COMMUNITY_SCRAP, communityDays);
 		retentionDays.put(MemberNotificationType.COMMUNITY_REPORT_RESULT, communityDays);
 		retentionDays.put(MemberNotificationType.COMMUNITY_RESTRICTION, communityDays);
 	}

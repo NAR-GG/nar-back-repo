@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -66,6 +67,35 @@ public class MemberNotificationService {
 		}
 		Member member = memberRepository.getReferenceById(memberId);
 		notificationRepository.save(new MemberNotification(member, type, title, body, data, translations));
+	}
+
+	/**
+	 * 내가 글을 스크랩한 기록을 남긴다. 방금 한 행동이라 처음부터 읽음이고 푸시는 없다.
+	 * 같은 글의 기록이 남아 있으면 지우고 새로 넣어 항상 하나만 둔다.
+	 */
+	@Transactional
+	public void recordScrap(Long memberId, long postId, String postTitle) {
+		deleteScrap(memberId, postId);
+		Function<AppLanguage, String> title = language -> switch (language) {
+			case KO -> "[" + postTitle + "] 글을 스크랩했습니다.";
+			case EN -> "You saved the post [" + postTitle + "].";
+			case VI -> "Bạn đã lưu bài viết [" + postTitle + "].";
+		};
+		MemberNotification notification = new MemberNotification(
+				memberRepository.getReferenceById(memberId),
+				MemberNotificationType.COMMUNITY_SCRAP,
+				title.apply(AppLanguage.KO),
+				null,
+				Map.of("type", MemberNotificationType.COMMUNITY_SCRAP.name(), "postId", String.valueOf(postId)),
+				LocalizedText.titles(title));
+		notification.markRead();
+		notificationRepository.save(notification);
+	}
+
+	/** 스크랩을 해제하면 기록도 없앤다. 이미 없으면 아무 일도 하지 않는다. */
+	@Transactional
+	public void deleteScrap(Long memberId, long postId) {
+		notificationRepository.deleteScrapByMemberAndPost(memberId, String.valueOf(postId));
 	}
 
 	/**

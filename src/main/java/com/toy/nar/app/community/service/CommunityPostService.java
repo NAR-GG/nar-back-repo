@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.toy.nar.app.community.dto.CommunityDtos.LikeToggleResponse;
@@ -17,6 +18,7 @@ import com.toy.nar.app.community.dto.CommunityDtos.PostViewerResponse;
 import com.toy.nar.app.community.dto.CommunityDtos.ScrapItemResponse;
 import com.toy.nar.app.community.dto.CommunityDtos.ScrapListResponse;
 import com.toy.nar.app.community.dto.CommunityDtos.ScrapToggleResponse;
+import com.toy.nar.app.mobile.notification.MemberNotificationService;
 import com.toy.nar.common.error.ErrorCode;
 import com.toy.nar.common.error.exception.CustomException;
 import com.toy.nar.domain.community.entity.CommunityPost;
@@ -58,6 +60,7 @@ public class CommunityPostService {
 	private final CommunityBlockValidator blockValidator;
 	private final CommunityPollService pollService;
 	private final CommunityTesterRegistry testerRegistry;
+	private final MemberNotificationService notificationService;
 	private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 	private final com.toy.nar.app.auth.profile.CloudinarySignatureService cloudinarySignatureService;
 
@@ -281,11 +284,27 @@ public class CommunityPostService {
 				result == ToggleResult.REMOVED);
 	}
 
-	@Transactional
+	/**
+	 * 스크랩과 소식함 기록을 한 트랜잭션에서 바꾼다 — 커밋 후 리스너로 남기면 연타 때 순서가 뒤집혀
+	 * 해제한 글의 기록이 남을 수 있다.
+	 *
+	 * <p>동시 요청의 데드락(500)을 두 가지로 막는다. 기본 격리(REPEATABLE READ)에서는 없는 행을 지우는
+	 * DELETE 가 갭 락을 잡으므로 READ COMMITTED 로 낮춘다. 방금 해제된 행이 남아 있으면 INSERT 의 중복
+	 * 검사도 갭을 잠그므로 같은 글의 토글은 글 행 락으로 순서대로 처리한다.</p>
+	 */
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public ScrapToggleResponse toggleScrap(long postId, Long memberId) {
 		requireLogin(memberId);
-		requireVisiblePost(postId);
+		CommunityPost post = requireVisiblePost(postId);
+		interactionRepository.lockPost(postId);
 		ToggleResult result = interactionRepository.toggleScrap(postId, memberId);
+		if (result == ToggleResult.REMOVED) {
+			notificationService.deleteScrap(memberId, postId);
+		} else if (result == ToggleResult.ADDED
+				// 차단한 작성자의 글 제목은 다른 커뮤니티 알림처럼 소식함에 나타나지 않게 한다.
+				&& !interactionRepository.findBlockedMemberIds(memberId).contains(post.getMemberId())) {
+			notificationService.recordScrap(memberId, postId, post.getTitle());
+		}
 		return new ScrapToggleResponse(result != ToggleResult.REMOVED);
 	}
 
